@@ -6,8 +6,10 @@
 LoadSystem;                                                 % load system parameters (reset to default: HW Seq AQ TX Grad)
 
 Seq.Recovery = 'Inversion';                                 % 'Saturation' or 'Inversion'
-Seq.T1Estimated = 3000e-3;                                  % estimated T1 of sample in seconds, e.g. 3 for water
-Seq.T2Estimated = 2000e-3;                                  % estimated T1 of sample in seconds, e.g. 3 for water
+Seq.T1Estimated = 4000e-3;                                  % estimated T1 of sample in seconds, e.g. 3 for water
+%Seq.T1Estimated = 3000e-3;                                  % estimated T1 of sample in seconds, e.g. 3 for water
+Seq.T2Estimated = 3000e-3;  
+%Seq.T2Estimated = 2000e-3;                                  % estimated T1 of sample in seconds, e.g. 3 for water
 
 % pause between two loops in seconds ([]= fast as possible)
 if strcmp(Seq.Recovery, 'Inversion')
