@@ -8,8 +8,8 @@
 
 % Define parameters required for the measurement
 
-    Seq.T1Estimated     = 0.2;                      % estimated T1 in seconds, e.g. oil T1 ~200e-3 sec
-    Seq.T2Estimated     = 0.1;                      % estimated T2 in seconds, e.g. oil T2 ~100e-3 sec
+    Seq.T1Estimated     = 3;%0.2;                      % estimated T1 in seconds, e.g. oil T1 ~200e-3 sec
+    Seq.T2Estimated     = 2.5;%0.1;                      % estimated T2 in seconds, e.g. oil T2 ~100e-3 sec
     Seq.T2EstimatedMin  = [];                       % shortest estimated T2 in seconds
     Seq.T2EstimatedMax  = [];                       % longest estimated T2 in seconds
 

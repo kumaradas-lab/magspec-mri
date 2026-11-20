@@ -23,3 +23,4 @@ HW.TX(1).PaUout2Amplitude = [39.123375, 33.000000]*1e-6;  % 2026-11-02T11:25:19 
 HW.TX(1).PaUout2Amplitude = [40.843084, 33.000000]*1e-6;  % 2026-11-02T16:08:25 (tFlip90 = 38.854 us @ 3.700 V @ 24.635502 MHz) from 1d Spin Echo by Find_PulseDuration
 HW.TX(1).PaUout2Amplitude = [40.276557, 33.000000]*1e-6;  % 2026-11-03T10:38:47 (tFlip90 = 39.401 us @ 3.700 V @ 24.641427 MHz) from 1d Spin Echo by Find_PulseDuration
 HW.TX(1).PaUout2Amplitude = [37.542633, 33.000000]*1e-6;  % 2026-11-11T09:28:09 (tFlip90 = 42.270 us @ 3.700 V @ 24.670762 MHz) from 1d Spin Echo by Find_PulseDuration
+HW.TX(1).PaUout2Amplitude = [41.536887, 33.000000]*1e-6;  % 2026-11-20T10:49:54 (tFlip90 = 38.205 us @ 3.700 V @ 24.628603 MHz) from 1d Spin Echo by Find_PulseDuration

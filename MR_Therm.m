@@ -18,13 +18,13 @@ LoadSystem;
 Seq.Loops = 1;        % s
 Seq.T1 = 3;           % T1 for water (s)
 Seq.tEcho = 10e-3;     % TE (s)
-Seq.tRep = 150e-3;    % TR (s)
+Seq.tRep = 1;%150e-3;    % TR (s)
 Seq.CorrectPhaseDuration = 7e-3;  % try 0.6 for TE 3ms and 13 for TE 15ms, 15 for TE 18ms
 
 resolution = 32;       
 thickness = 0.002;            
 position = resolution/2; 
-measurement_time = 200; % s
+measurement_time = 500; % s
 
 %% --- Naming convention ---
 dateStr = datestr(now, 'yyyymmdd');
