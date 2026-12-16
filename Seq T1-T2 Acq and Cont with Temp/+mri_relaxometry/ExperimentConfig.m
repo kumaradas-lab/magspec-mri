@@ -60,6 +60,14 @@ classdef ExperimentConfig
         UseOsensa (1,1) logical = false
         OsensaPort string = "COM3"
 
+        %Optional 2D FLASH phase-shift thermometry step after T1 and T2 (adapted from MR_Therm.m)
+        UseFlashThermometry (1,1) logical = false
+        %FLASH echo time and repetition time in seconds (from MR_Therm.m)
+        FlashTE_s (1,1) double = 3.0e-3
+        FlashTR_s (1,1) double = 100e-3
+        %Standard water PRF thermal coefficient (-0.010 ppm/C, from MR_Therm.m)
+        PrfAlpha_per_C (1,1) double = -0.010e-6
+
         %Simulation of Hardware
         UseDummyDevice (1,1) logical = false
         %How often the magnet freq drift is re-centered [s]
@@ -70,70 +78,190 @@ classdef ExperimentConfig
         %Folder Path to GDrive
         % BaseOutputDir char = 'G:\My Drive\...'
         RepoRootDir char = ''
+
+        %Path to saved_defaults.json so the last chosen settings are remembered next run
+        DefaultsFile char = ''
     end
 
     methods
+        %The following is to create a default preset for water and nanoparticles
+        %Before each run the user will be pormpted to use last settings (A summary will be displayed at the start)
+        %If settings need to be changed, they can by choosing option 2, the new settings will be saved as the new defaults for next run
+        
         function obj = ExperimentConfig(sampleType)
-            %Asking for name of file, if not provided
-            if nargin == 0 || isempty(sampleType)
-                obj = obj.promptForSample();
-                obj = obj.promptForSpatialMode();
-            else
-                obj = obj.setSample(sampleType);
-            end
+            %Auto-locating magspec-mri root (for LoadSystem.m), output folder, and saved defaults file
+            pkgDir           = fileparts(mfilename('fullpath'));
+            projectDir       = fileparts(pkgDir);
+            obj.RepoRootDir  = fileparts(projectDir);
+            obj.DefaultsFile = fullfile(projectDir, 'saved_defaults.json');
 
-            %Auto-locating magspec-mri root (for LoadSystem.m) and default output folder
-            pkgDir          = fileparts(mfilename('fullpath'));
-            projectDir      = fileparts(pkgDir);
-            obj.RepoRootDir = fileparts(projectDir);
-            %If G drive path is uncommented then a default output folder is used
+            %Loads last saved defaults if saved_defaults.json file exists
+            obj = obj.loadDefaults();
+
+            %If G drive path is still commented out, use default local output folder
             if isempty(obj.BaseOutputDir)
                 obj.BaseOutputDir = fullfile(projectDir, 'output');
             end
-        end
-        
-        %The following is to simply make it easy for data collection
-        %Select what is being sampled, water (which acts as the baseline) or the Nanoparticles
-        function obj = promptForSample(obj)
-            fprintf('\nSelect sample Type:\n');
-            fprintf('  1) Water (baseline)\n');
-            fprintf('  2) Nanoparticles\n');
 
-            while true
-                choice = input('Enter 1 or 2: ');
-                if isequal(choice, 1)
-                    obj = obj.setSample('water');
-                    break;
-                elseif isequal(choice, 2)
-                    obj = obj.setSample('nanoparticles');
-                    break;
-                else
-                    fprintf('Invalid choice. Please enter 1 or 2.\n');
-                end
+            %If called with no input (normal lab run), show saved defaults and ask 1=continue or 2=change
+            %If called with a sample name, skip prompts
+            if nargin == 0 || isempty(sampleType)
+                obj = obj.promptContinueOrEdit();
+            else
+                obj = obj.setSample(sampleType);
             end
         end
 
-        %Lets the user pick slice-averaged or voxel-by-voxel data export at startup
-        function obj = promptForSpatialMode(obj)
-            fprintf('\nSelect spatial output mode:\n');
-            fprintf('  1) Slice average (1 mean T1 & T2 per cycle)\n');
-            fprintf('  2) Voxel-by-voxel (saves every ROI pixel''s T1, T2, and M0)\n');
+        %Shows the current saved defaults and lets the user press 1 to run or 2 to edit them
+        function obj = promptContinueOrEdit(obj)
+            fprintf('\n=======\n');
+            fprintf(' Current Saved Defaults\n');
 
-            while true
-                choice = input('Enter 1 or 2: ');
-                if isequal(choice, 1)
-                    obj.SpatialMode = 'slice';
-                    break;
-                elseif isequal(choice, 2)
-                    obj.SpatialMode = 'voxel';
-                    break;
-                else
-                    fprintf('Invalid choice. Please enter 1 or 2.\n');
-                end
+            fprintf('=======\n');
+            fprintf('  Sample            : %s (Start T1 = %.3f s, T2 = %.3f s)\n', ...
+                obj.SampleType, obj.T1Estimated_s, obj.T2Estimated_s);
+
+            fprintf('  Duration          : %.0f s (%.1f min)\n', ...
+                obj.TotalDuration_s, obj.TotalDuration_s / 60);
+
+            fprintf('  Acquisition Mode  : %s\n', obj.AcquisitionMode);
+            fprintf('  Spatial Mode      : %s\n', obj.SpatialMode);
+            fprintf('  T1 Recovery (2D)  : %s\n', obj.T1Recovery2D);
+            fprintf('  Auto-Update Est.  : %s\n', string(obj.AutoUpdateEstimates));
+            fprintf('  Osensa Probe      : %s (%s)\n', string(obj.UseOsensa), obj.OsensaPort);
+            fprintf('  FLASH Thermometry : %s\n', string(obj.UseFlashThermometry));
+            fprintf('=======\n');
+
+            fprintf('Continue with these defaults?\n');
+            fprintf('  1) Yes - run with these settings\n');
+            fprintf('  2) No  - change settings and save as new defaults\n');
+
+            choice = obj.pickOption('Enter 1 or 2', 2, 1);
+            if choice == 2
+                obj = obj.promptAllSettings();
+                obj.saveDefaults();
+            end
+        end
+
+        %If no default .json file exists, the user will be prompted to choose between water or nanoparticles
+        %The user will also be prompted to chose acqusition mode (2D or 0D), and whether to use Osensa probe or not
+        %Walks through each setting one-by-one (pressing Enter keeps the current value)
+        function obj = promptAllSettings(obj)
+            fprintf('\n--- Update Experiment Settings (press Enter to keep current value) ---\n');
+
+
+            %% 1 Sample type
+            fprintf('\nSample Type (current: %s):\n  1) Water (baseline)\n  2) Nanoparticles\n', obj.SampleType);
+            c = obj.pickOption('Choose 1 or 2', 2, []);
+            if isequal(c, 1)
+                obj = obj.setSample('water');
+            elseif isequal(c, 2)
+                obj = obj.setSample('nanoparticles');
+            end
+
+
+            %% 2 Total duration in seconds
+            val = input(sprintf('\n (600s = 10 minutes) \n Total run duration in seconds (current: %.0f): ', obj.TotalDuration_s));
+            if ~isempty(val) && isnumeric(val) && isscalar(val) && val > 0
+                obj.TotalDuration_s = val;
+            end
+
+
+            %% 3 Acquisition mode (2D vs 0D)
+            fprintf('\nAcquisition Mode (current: %s):\n  1) 2D_Fast (2D spatial map)\n  2) 0D_Fast (bulk)\n', obj.AcquisitionMode);
+            c = obj.pickOption('Choose 1 or 2', 2, []);
+            if isequal(c, 1), obj.AcquisitionMode = '2D_Fast';
+            elseif isequal(c, 2), obj.AcquisitionMode = '0D_Fast'; end
+
+
+            %% 4 Spatial output mode (Slice vs Voxel)
+            fprintf('\nSpatial Mode (current: %s):\n  1) slice (1 mean T1 & T2 per cycle)\n  2) voxel (also export every ROI pixel)\n', obj.SpatialMode);
+            c = obj.pickOption('Choose 1 or 2', 2, []);
+            if isequal(c, 1), obj.SpatialMode = 'slice';
+            elseif isequal(c, 2), obj.SpatialMode = 'voxel'; end
+
+
+            %% 5 2D T1 Recovery mode
+            fprintf('\n2D T1 Recovery Mode (current: %s):\n  1) Auto\n  2) Inversion\n  3) Saturation\n', obj.T1Recovery2D);
+            c = obj.pickOption('Choose 1, 2, or 3', 3, []);
+            if isequal(c, 1), obj.T1Recovery2D = 'Auto';
+            elseif isequal(c, 2), obj.T1Recovery2D = 'Inversion';
+            elseif isequal(c, 3), obj.T1Recovery2D = 'Saturation'; end
+
+
+            %% 6 Auto-update T1/T2 estimates
+            %Default T1 and T2 estimates are set based on the sample type (water or nanoparticles)
+            %Updating the estimates each cycle allows the MRI system to adjust the scan timing as temperature changes
+            fprintf('\nAuto-update T1/T2 estimates each cycle? (current: %s):\n  1) Yes (true)\n  2) No  (false)\n', string(obj.AutoUpdateEstimates));
+            c = obj.pickOption('Choose 1 or 2', 2, []);
+            if isequal(c, 1), obj.AutoUpdateEstimates = true;
+            elseif isequal(c, 2), obj.AutoUpdateEstimates = false; end
+
+
+            %% 7 Osensa temperature probe
+
+            fprintf('\nUse Osensa temperature probe? (current: %s):\n  1) Yes (true)\n  2) No  (false)\n', string(obj.UseOsensa));
+            c = obj.pickOption('Choose 1 or 2', 2, []);
+            if isequal(c, 1), obj.UseOsensa = true;
+            elseif isequal(c, 2), obj.UseOsensa = false; 
+            end
+
+
+            %% 8 2D FLASH phase-shift thermometry
+
+            fprintf('\nUse 2D FLASH MRI phase-shift thermometry? (current: %s):\n  1) Yes (true)\n  2) No  (false)\n', string(obj.UseFlashThermometry));
+            c = obj.pickOption('Choose 1 or 2', 2, []);
+            if isequal(c, 1), obj.UseFlashThermometry = true;
+            elseif isequal(c, 2), obj.UseFlashThermometry = false; end
+        end
+
+        %Saves the chosen settings to saved_defaults.json so they become the defaults next run
+        function saveDefaults(obj)
+            s = struct( ...
+                'SampleType',          obj.SampleType, ...
+                'TotalDuration_s',     obj.TotalDuration_s, ...
+                'AcquisitionMode',     obj.AcquisitionMode, ...
+                'SpatialMode',         obj.SpatialMode, ...
+                'T1Recovery2D',        obj.T1Recovery2D, ...
+                'AutoUpdateEstimates', obj.AutoUpdateEstimates, ...
+                'UseOsensa',           obj.UseOsensa, ...
+                'OsensaPort',          char(obj.OsensaPort), ...
+                'UseFlashThermometry', obj.UseFlashThermometry);
+
+            fid = fopen(obj.DefaultsFile, 'w');
+
+            if fid ~= -1
+                fprintf(fid, '%s', jsonencode(s, 'PrettyPrint', true));
+                fclose(fid);
+                fprintf('\nSaved new defaults to: %s\n', obj.DefaultsFile);
+            end
+        end
+
+        %Loads previously saved settings from saved_defaults.json if the file exists
+        %If the file does not exist, the built-in defaults are used
+        %If the file exists but cannot be read, a warning is printed and built-in defaults are used
+        function obj = loadDefaults(obj)
+            if isempty(obj.DefaultsFile) || ~exist(obj.DefaultsFile, 'file')
+                return;
+            end
+            try
+                s = jsondecode(fileread(obj.DefaultsFile));
+                if isfield(s, 'SampleType'),          obj = obj.setSample(s.SampleType); end
+                if isfield(s, 'TotalDuration_s'),     obj.TotalDuration_s     = s.TotalDuration_s; end
+                if isfield(s, 'AcquisitionMode'),     obj.AcquisitionMode     = char(s.AcquisitionMode); end
+                if isfield(s, 'SpatialMode'),         obj.SpatialMode         = char(s.SpatialMode); end
+                if isfield(s, 'T1Recovery2D'),        obj.T1Recovery2D        = char(s.T1Recovery2D); end
+                if isfield(s, 'AutoUpdateEstimates'), obj.AutoUpdateEstimates = logical(s.AutoUpdateEstimates); end
+                if isfield(s, 'UseOsensa'),           obj.UseOsensa           = logical(s.UseOsensa); end
+                if isfield(s, 'OsensaPort'),          obj.OsensaPort          = string(s.OsensaPort); end
+                if isfield(s, 'UseFlashThermometry'), obj.UseFlashThermometry = logical(s.UseFlashThermometry); end
+            catch ME
+                warning('Could not load saved defaults (%s). Using built-in defaults.', ME.message);
             end
         end
 
         %This is where the base T1 and T2 estimate values are selected to be used by the MRI system
+        %The user can choose between water or nanoparticles
         function obj = setSample(obj, sampleType)
             %Lets you type out nanoparticles or np
             obj.SampleType = char(sampleType);
@@ -184,14 +312,39 @@ classdef ExperimentConfig
             fprintf(' Sequential T1 & T2 Acquisition\n');
             fprintf(' Sample            : %s (Start T1 = %.3f s, T2 = %.3f s)\n', ...
                 obj.SampleType, obj.T1Estimated_s, obj.T2Estimated_s);
+
             fprintf(' Mode              : %s (Auto-update estimates: %s)\n', ...
                 obj.AcquisitionMode, string(obj.AutoUpdateEstimates));
+
             fprintf(' Spatial Mode      : %s\n', obj.SpatialMode);
             fprintf(' Duration          : %.1f s (%.2f min)\n', ...
                 obj.TotalDuration_s, obj.TotalDuration_s / 60);
+
             fprintf(' Osensa Probe      : %s\n', string(obj.UseOsensa));
+            fprintf(' FLASH Thermometry : %s\n', string(obj.UseFlashThermometry));
+
             fprintf(' CSV Output Folder : %s\n', csvPath);
             fprintf('=======\n');
+        end
+    end
+
+    %The following is used to keep prompting the user
+    %This to prevent typos or invalid inputs from being entered and user from having to restart the entire program
+    methods (Access = private)
+        %Keeps prompting until the user enters one valid choise (macChoice) or hits Enter to keep defaultVal
+        function choice = pickOption(~, promptText, maxChoice, defaultVal)
+            while true
+                raw = input([promptText ': ']);
+                if isempty(raw)
+                    choice = defaultVal;
+                    return;
+                end
+                if isnumeric(raw) && isscalar(raw) && any(raw == 1:maxChoice)
+                    choice = raw;
+                    return;
+                end
+                fprintf('Invalid choice. Please enter a number from 1 to %d.\n', maxChoice);
+            end
         end
     end
 end

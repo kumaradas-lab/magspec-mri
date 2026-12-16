@@ -318,6 +318,59 @@ classdef RelaxometrySequences
             %M0_map is left empty in 0D mode since there is no 2D image, keeping the same fields as 2D mode
             res = struct('tau_s', t2, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
         end
+
+        %Fast 2D FLASH scan to measure MRI phase shift for temperature tracking (T1 > T2 > FLASH)
+        %The scan does not last too long, this is to assure T1 and T2 values can be contonously acquired without temperature increasing too much
+        %Adapted from lab script MR_Therm.m (calls MagSpec's sequence_Flash.m)
+        function res = measureFlashPhase(hw, cfg)
+            HW = hw.HW;
+            Seq = struct(); TX = struct(); AQ = struct(); Grad = struct();
+            ResetStructs;
+
+            %FLASH timing parameters adapted from MR_Therm.m
+            Seq.Loops                = 1;
+            Seq.T1                   = cfg.T1Estimated_s;
+            Seq.tEcho                = cfg.FlashTE_s;
+            Seq.tRep                 = cfg.FlashTR_s;
+            Seq.CorrectPhase         = 1;
+            Seq.CorrectPhaseDuration = 0.7e-3;
+            Seq.LoopSaveAllData      = 1;
+
+            %Turns off all Pure Devices popups during the loop (from MR_Therm.m)
+            Seq.plot      = 0;
+            Seq.AQPlot    = 0;
+            Seq.plotSeqAQ = 0;
+            Seq.LoopPlot  = 0;
+
+            %Uses the exact same 2D slice setup as T1 and T2 so phase maps line up pixel-for-pixel
+            Seq.AQSlice = mri_relaxometry.RelaxometrySequences.configure2DSlice(cfg);
+            Seq.AQSlice(1).excitationPulse = @Pulse_Rect;
+
+            %Runs 2D FLASH sequence on MagSpec (from MR_Therm.m)
+            [SeqLoop, hw.MySave] = sequence_Flash(HW, Seq, AQ, TX, Grad, hw.MySave);
+
+            %Reads the reconstructed complex 2D image from dataLoop(end) or data
+            if isfield(SeqLoop, 'dataLoop') && ~isempty(SeqLoop.dataLoop) && isfield(SeqLoop.dataLoop(end), 'ImageZ')
+                imgComplex = squeeze(SeqLoop.dataLoop(end).ImageZ);
+            elseif isfield(SeqLoop.data, 'ImageZ')
+                imgComplex = squeeze(SeqLoop.data.ImageZ);
+            else
+                imgComplex = squeeze(SeqLoop.data.Image);
+            end
+
+            %Finds the 0.5 mm tube ROI and averages the complex ROI pixels before taking the angle
+            %Complex averaging cancels random phase noise (same idea as MR_Therm.m)
+            magMap   = abs(imgComplex);
+            phaseMap = angle(imgComplex);
+            roiMask  = mri_relaxometry.RelaxationAnalyzer.buildCapillarySafeROI(magMap, cfg.RoiRelThreshold);
+            phaseRad = angle(mean(imgComplex(roiMask)));
+
+            res = struct( ...
+                'phase_rad',    phaseRad, ...
+                'phaseMap_rad', phaseMap, ...
+                'magMap',       magMap, ...
+                'roiMask',      roiMask);
+        end
     end
 
     %Private helper functions used only inside RelaxometrySequences

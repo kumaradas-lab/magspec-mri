@@ -20,6 +20,12 @@ classdef ExperimentLogger < handle
         T1_s double = double.empty(0, 1)
         T2_s double = double.empty(0, 1)
         Temperature_C double = double.empty(0, 1)
+
+        %Stores FLASH phase, unwrapped phase shift, and MRI PRF temperature change (from MR_Therm.m)
+        FlashPhase_rad double = double.empty(0, 1)
+        DeltaPhase_rad double = double.empty(0, 1)
+        DeltaT_MRI_C double = double.empty(0, 1)
+
         CycleDetails struct = struct([])
 
         %Stores voxel-by-voxel rows when SpatialMode is set to 'voxel'
@@ -71,6 +77,18 @@ classdef ExperimentLogger < handle
             obj.T2_s(idx, 1)          = entry.T2_s;
             obj.Temperature_C(idx, 1) = entry.Temperature_C;
 
+            %Stores raw FLASH phase and converts unwrapped phase shift into MRI Delta T (adapted from MR_Therm.m)
+            obj.FlashPhase_rad(idx, 1) = entry.FlashPhase_rad;
+            if obj.Config.UseFlashThermometry && all(isfinite(obj.FlashPhase_rad))
+                unwrapped          = unwrap(obj.FlashPhase_rad);
+                obj.DeltaPhase_rad = unwrapped - unwrapped(1);
+                prfScale           = entry.Gamma_rad_per_T_s * obj.Config.PrfAlpha_per_C * entry.B0_T * obj.Config.FlashTE_s;
+                obj.DeltaT_MRI_C   = obj.DeltaPhase_rad / prfScale;
+            else
+                obj.DeltaPhase_rad(idx, 1) = NaN;
+                obj.DeltaT_MRI_C(idx, 1)   = NaN;
+            end    
+
             if isempty(obj.CycleDetails)
                 obj.CycleDetails = entry;
             else
@@ -83,17 +101,17 @@ classdef ExperimentLogger < handle
             obj.appendVoxelRows(entry);
         end
 
-        %Creates the CSV table with Time, T1, T2 , and Temperature if Osensa is turned on
+        %Creates the CSV table with Time, T1, T2, plus optional Osensa Temperature and MRI FLASH Delta T
         function resultsTable = getResultsTable(obj)
-            Time_s        = obj.Time_s;
-            T1_s          = obj.T1_s;
-            T2_s          = obj.T2_s;
-            Temperature_C = obj.Temperature_C;
+            resultsTable = table(obj.Time_s, obj.T1_s, obj.T2_s, ...
+                'VariableNames', {'Time_s', 'T1_s', 'T2_s'});
 
             if obj.Config.UseOsensa
-                resultsTable = table(Time_s, T1_s, T2_s, Temperature_C);
-            else
-                resultsTable = table(Time_s, T1_s, T2_s);
+                resultsTable.Temperature_C = obj.Temperature_C;
+            end
+            if obj.Config.UseFlashThermometry
+                resultsTable.DeltaPhase_rad = obj.DeltaPhase_rad;
+                resultsTable.DeltaT_MRI_C   = obj.DeltaT_MRI_C;
             end
         end
 
@@ -107,19 +125,28 @@ classdef ExperimentLogger < handle
             Temperature_C = obj.Temperature_C;
             cycleDetails  = obj.CycleDetails;
             cfg           = obj.Config;
-
-            writetable(resultsTable, obj.CsvPath);
+            flashPhase_rad = obj.FlashPhase_rad;
+            deltaPhase_rad = obj.DeltaPhase_rad;
+            deltaT_MRI_C   = obj.DeltaT_MRI_C;
+            
             %Includes voxelTable inside the .mat backup alongside the slice-averaged data
             voxelTable    = obj.VoxelTable;
-            save(obj.MatPath, 'resultsTable', 'voxelTable', 'Time_s', 'T1_s', 'T2_s', ...
-                'Temperature_C', 'cycleDetails', 'cfg');
 
-            fprintf('\n============================================================\n');
+            writetable(resultsTable, obj.CsvPath);
+
+            save(obj.MatPath, 'resultsTable', 'voxelTable', 'Time_s', 'T1_s', 'T2_s', ...
+                'Temperature_C', 'flashPhase_rad', 'deltaPhase_rad', 'deltaT_MRI_C', ...
+                'cycleDetails', 'cfg');
+
+            fprintf('\n========\n');
             fprintf(' Completed %d T1/T2 cycles in %.1f s.\n', numel(Time_s), totalElapsed_s);
+
             fprintf(' Mean T1 : %.4f +/- %.4f s (%.1f ms)\n', ...
                 mean(T1_s, 'omitnan'), std(T1_s, 'omitnan'), mean(T1_s, 'omitnan') * 1e3);
+
             fprintf(' Mean T2 : %.4f +/- %.4f s (%.1f ms)\n', ...
                 mean(T2_s, 'omitnan'), std(T2_s, 'omitnan'), mean(T2_s, 'omitnan') * 1e3);
+
             fprintf(' Saved CSV : %s\n', obj.CsvPath);
             
             %Prints the voxel CSV path if any voxel rows were recorded
@@ -128,7 +155,7 @@ classdef ExperimentLogger < handle
             end
             
             fprintf(' Saved MAT : %s\n', obj.MatPath);
-            fprintf('============================================================\n');
+            fprintf('=========\n');
 
             obj.plotSummary();
         end

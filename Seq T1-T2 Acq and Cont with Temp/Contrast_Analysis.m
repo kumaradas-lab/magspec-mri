@@ -8,6 +8,7 @@
 % clearing all varaible in the workspace and closing all figures
 clear; clc; close all;
 
+
 %% 1. Pick Water Baseline and Nanoparticle Sample Files
 %Starts the file picker inside the local output folder if it exists
 scriptDir  = fileparts(mfilename('fullpath'));
@@ -34,6 +35,7 @@ if isequal(sampleFile, 0)
 end
 samplePath = fullfile(sampleDir, sampleFile);
 
+
 %% 2. Load Data & Compute Water Baseline Averages
 %Loads both files into MATLAB tables using the helper (bottom of this script
 waterTbl  = loadRunTable(waterPath);
@@ -56,6 +58,7 @@ waterT2_s = mean(waterTbl.T2_s, 'omitnan');
 %Converts water relaxation times into relaxation rates: R1 = 1/T1 and R2 = 1/T2 (in s^-1)
 waterR1 = 1 / waterT1_s;
 waterR2 = 1 / waterT2_s;
+
 
 %% 3. Compute Contrast Metrics for Each Sample Cycle
 Time_s = sampleTbl.Time_s;
@@ -144,11 +147,12 @@ end
 fprintf(' Saved CSV       : %s\n', outCsvPath);
 fprintf('=======\n');
 
+
 %% 5. Plotting Contrast Results
 hf = figure('Name', ['Contrast Analysis - ' sampleBase], ...
     'Color', 'w', 'Position', [80, 80, 1050, 700]);
 
-%Plot 1: Delta R1 (left axis) and Delta R2 (right axis) vs. Time
+%PLOT 1: Delta R1 (left axis) and Delta R2 (right axis) vs. Time
 %Using two Y-axes keeps both curves readable even when Delta R2 >> Delta R1
 
 %Left y - axis
@@ -166,7 +170,7 @@ grid on;
 xlabel('Time (s)');
 title('Relaxation Rate Enhancement vs. Water');
 
-%Plot 2: Delta R2 / Delta R1 ratio over time
+%PLOT 2: Delta R2 / Delta R1 ratio over time
 subplot(2, 2, 2);
 plot(Time_s, Ratio_dR2_dR1, '-d', 'LineWidth', 1.6, 'MarkerSize', 6, 'Color', [0.49 0.18 0.56]);
 grid on;
@@ -175,7 +179,7 @@ xlabel('Time (s)');
 ylabel('\DeltaR_2 / \DeltaR_1');
 title(sprintf('\\DeltaR_2 / \\DeltaR_1 Ratio (Mean: %.2f)', mean(Ratio_dR2_dR1, 'omitnan')));
 
-%Plot 3: Percent T1 and T2 Contrast vs. Water
+%PLOT 3: Percent T1 and T2 Contrast vs. Water
 subplot(2, 2, 3);
 plot(Time_s, T1_Contrast_pct, '-o', 'LineWidth', 1.6, 'MarkerSize', 6, 'DisplayName', 'T1 Contrast (%)');
 hold on;
@@ -188,7 +192,7 @@ ylabel('Contrast vs. Water (%)');
 title('T1 & T2 Percent Contrast vs. Water');
 legend('Location', 'best');
 
-%Plot 4: If Osensa temperature was logged, plot Delta R1/R2 vs. Temperature
+%PLOT 4: If Osensa temperature was logged, plot Delta R1/R2 vs. Temperature
 %Otherwise plot raw Sample T1 and T2 vs. Water baseline
 subplot(2, 2, 4);
 if hasTemp
@@ -221,12 +225,13 @@ end
 saveas(hf, outFigPath);
 fprintf(' Saved Plot      : %s\n', outFigPath);
 
+
 %% Helper: Load either a .csv or .mat run file into a standard table
 function tbl = loadRunTable(filePath)
     [~, ~, ext] = fileparts(filePath);
     if strcmpi(ext, '.csv')
         tbl = readtable(filePath);
-        
+
     elseif strcmpi(ext, '.mat')
         %Loads resultsTable from .mat backup (falls back to voxelTable if present)
         data = load(filePath);
