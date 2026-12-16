@@ -1,0 +1,17 @@
+{
+  "SampleType": "nanoparticles",
+  "SampleID": "NP Pilot 01 Therm",
+  "Core_nm": null,
+  "Shell_nm": null,
+  "Conc_mg_mL": 3,
+  "Conc_Fe_mM": 8.36,
+  "ExpPhase": "Phase0",
+  "TotalDuration_s": 240,
+  "AcquisitionMode": "2D_Fast",
+  "SpatialMode": "voxel",
+  "T1Recovery2D": "Auto",
+  "AutoUpdateEstimates": true,
+  "UseOsensa": true,
+  "OsensaPort": "COM3",
+  "UseFlashThermometry": true
+}

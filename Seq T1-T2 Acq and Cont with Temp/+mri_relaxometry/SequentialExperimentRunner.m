@@ -144,8 +144,8 @@ classdef SequentialExperimentRunner < handle
 
                 obj.Logger.recordCycle(entry);
 
-                %Updates T1 and T2 estimates for the next cycle as sample temperature changes
-                obj.updateEstimatesIfEnabled(t1Res.tau_s, t2Res.tau_s);
+                %Updates T1 and T2 estimates for the next cycle only if the fit quality R^2 is good
+                obj.updateEstimatesIfEnabled(t1Res.tau_s, t1Res.R2_fit, t2Res.tau_s, t2Res.R2_fit);
 
                 if toc(tStart) >= obj.Config.TotalDuration_s
                     break;
@@ -170,16 +170,16 @@ classdef SequentialExperimentRunner < handle
 
     methods (Access = private)
         %If AutoUpdateEstimates is true, replaces estimates with the newly measured T1 and T2
-        %Keeps TEcho2D_s fixed so image contrast stays consistent across cycles
-        function updateEstimatesIfEnabled(obj, t1_s, t2_s)
+        %Skips updating if the fit R^2 is below 0.85 so a noisy scan never spirals scan timing
+        function updateEstimatesIfEnabled(obj, t1_s, t1_r2, t2_s, t2_r2)
             if ~obj.Config.AutoUpdateEstimates
                 return;
             end
-            if isfinite(t1_s) && t1_s > 0
-                obj.Config.T1Estimated_s = t1_s;
+            if isfinite(t1_s) && t1_s > 0 && isfinite(t1_r2) && t1_r2 >= 0.85
+                obj.Config.T1Estimated_s = min(max(t1_s, 0.02), 6.0);
             end
-            if isfinite(t2_s) && t2_s > 0
-                obj.Config.T2Estimated_s = t2_s;
+            if isfinite(t2_s) && t2_s > 0 && isfinite(t2_r2) && t2_r2 >= 0.85
+                obj.Config.T2Estimated_s = min(max(t2_s, 0.002), 5.0);
             end
         end
 

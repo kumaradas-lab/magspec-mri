@@ -241,8 +241,24 @@ classdef RelaxometrySequences
             %tRelax = 0 runs single-shot Inversion Snapshot (one 180 flip followed by small 3 deg pulses)
             Seq.tRelax              = 0;
             Seq.excitationFlipAngle = 3;
-            Seq.nFids               = 35;
-            Seq.tFlipEnd            = cfg.T1Estimated_s * 5;
+
+            %Build a log-spaced tFlip list where every gap (TR) is at least 12 ms
+            %Prevents MagSpec's "AQ window too close to CL time" error in TR #2 for short-T1 nanoparticles
+            minStep_s  = 12e-3;
+            tFlipStart = max(minStep_s, cfg.T1Estimated_s / 10);
+            tFlipEnd   = max(tFlipStart + 8 * minStep_s, cfg.T1Estimated_s * 5);
+            tRaw       = logspace(log10(tFlipStart), log10(tFlipEnd), 30);
+            tSafe      = tRaw(1);
+            for k = 2:numel(tRaw)
+                if (tRaw(k) - tSafe(end)) >= minStep_s
+                    tSafe(end + 1) = tRaw(k); %#ok<AGROW>
+                end
+            end
+            Seq.tFlip               = tSafe;
+            Seq.nFids               = numel(tSafe);
+            Seq.tFlipStart          = tSafe(1);
+            Seq.tFlipEnd            = tSafe(end);
+
             Seq.recovery            = 'Inversion';
             Seq.ConsoleOut          = 0;
             Seq.average             = 1;
@@ -341,6 +357,9 @@ classdef RelaxometrySequences
             Seq.CorrectPhase         = 1;
             Seq.CorrectPhaseDuration = 0.7e-3;
             Seq.LoopSaveAllData      = 1;
+
+            %Keeps HW.fLarmor locked inside sequence_Flash so PRF phase doesn't jump mid-run
+            Seq.Find_Frequency_interval = Inf;
 
             %Turns off all Pure Devices popups during the loop (from MR_Therm.m)
             Seq.plot      = 0;

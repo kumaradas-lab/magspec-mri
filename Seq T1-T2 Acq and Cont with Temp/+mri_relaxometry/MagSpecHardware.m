@@ -19,9 +19,22 @@ classdef MagSpecHardware < handle
         function obj = MagSpecHardware(cfg)
             obj.UseOsensa = cfg.UseOsensa;
 
+            %Adds magspec-mri root folder to MATLAB path fisrst (for
+            %enable_osensa.m and LoadSystem.m
+            if ~isempty(cfg.RepoRootDir) && exist(fullfile(cfg.RepoRootDir, 'LoadSystem.m'), 'file')
+                addpath(cfg.RepoRootDir, '-begin');
+            end
+
             %Establishing a connection with Osensa Temperature Probe
             %This is taken from enable_Osensa.m
             if obj.UseOsensa
+                %Adds magspec-MRI root to Python's sys.path so Python can
+                %find the osensaMatlab folder
+                if ~isempty(cfg.RepoRootDir) && exist(fullfile(cfg.RepoRootDir, 'osensaMatlab'), 'dir')
+                    if count(py.sys.path, cfg.RepoRootDir) == 0
+                        insert(py.sys.path, int32(0), cfg.RepoRootDir);
+                    end
+                end
                 fprintf('Connecting to Osensa sensor on %s...\n', cfg.OsensaPort);
                 obj.OsensaDev = enable_osensa(cfg.OsensaPort);
             end
