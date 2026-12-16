@@ -272,7 +272,8 @@ classdef RelaxometrySequences
             if isstruct(T1Struct) && isfield(T1Struct, 'xminSingle') && ~isempty(T1Struct.xminSingle)
                 m0 = T1Struct.xminSingle(1);
             end
-            res = struct('tau_s', t1, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'roiMask', []);
+            %M0_map is left empty in 0D mode since there is no 2D image, keeping the same fields as 2D mode
+            res = struct('tau_s', t1, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
         end
 
         %Fast bulk 0D T2 measurement using CPMG echo train (whole sample, no 2D imaging)
@@ -314,7 +315,8 @@ classdef RelaxometrySequences
             if isstruct(T2Struct) && isfield(T2Struct, 'xminSingle') && numel(T2Struct.xminSingle) >= 2
                 m0 = T2Struct.xminSingle(2);
             end
-            res = struct('tau_s', t2, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'roiMask', []);
+            %M0_map is left empty in 0D mode since there is no 2D image, keeping the same fields as 2D mode
+            res = struct('tau_s', t2, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
         end
     end
 

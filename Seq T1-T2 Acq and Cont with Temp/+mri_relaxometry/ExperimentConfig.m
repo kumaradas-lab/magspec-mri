@@ -23,6 +23,9 @@ classdef ExperimentConfig
         %Either run 2D imaging or 0D bulk relaxometry
         AcquisitionMode char = '2D_Fast'
 
+        %Choose 'slice' (1 averaged T1/T2 per cycle) or 'voxel' (export every ROI voxel to CSV)
+        SpatialMode char = 'slice'
+
         %Initial Estimated values for T1 and T2 and TE_2D
         %Allows MRI system to know what rime to scan
         %Adjust values with acquired T1 adn T2 values
@@ -74,6 +77,7 @@ classdef ExperimentConfig
             %Asking for name of file, if not provided
             if nargin == 0 || isempty(sampleType)
                 obj = obj.promptForSample();
+                obj = obj.promptForSpatialMode();
             else
                 obj = obj.setSample(sampleType);
             end
@@ -102,6 +106,26 @@ classdef ExperimentConfig
                     break;
                 elseif isequal(choice, 2)
                     obj = obj.setSample('nanoparticles');
+                    break;
+                else
+                    fprintf('Invalid choice. Please enter 1 or 2.\n');
+                end
+            end
+        end
+
+        %Lets the user pick slice-averaged or voxel-by-voxel data export at startup
+        function obj = promptForSpatialMode(obj)
+            fprintf('\nSelect spatial output mode:\n');
+            fprintf('  1) Slice average (1 mean T1 & T2 per cycle)\n');
+            fprintf('  2) Voxel-by-voxel (saves every ROI pixel''s T1, T2, and M0)\n');
+
+            while true
+                choice = input('Enter 1 or 2: ');
+                if isequal(choice, 1)
+                    obj.SpatialMode = 'slice';
+                    break;
+                elseif isequal(choice, 2)
+                    obj.SpatialMode = 'voxel';
                     break;
                 else
                     fprintf('Invalid choice. Please enter 1 or 2.\n');
@@ -147,6 +171,9 @@ classdef ExperimentConfig
             if ~any(strcmpi(strtrim(obj.T1Recovery2D), {'auto', 'inversion', 'saturation'}))
                 error('T1Recovery2D must be ''Auto'', ''Inversion'', or ''Saturation''.');
             end
+            if ~any(strcmpi(strtrim(obj.SpatialMode), {'slice', 'voxel'}))
+                error('SpatialMode must be ''slice'' or ''voxel''.');
+            end
         end
         
         %A summary of all presets that will be used for the acuqistion
@@ -159,6 +186,7 @@ classdef ExperimentConfig
                 obj.SampleType, obj.T1Estimated_s, obj.T2Estimated_s);
             fprintf(' Mode              : %s (Auto-update estimates: %s)\n', ...
                 obj.AcquisitionMode, string(obj.AutoUpdateEstimates));
+            fprintf(' Spatial Mode      : %s\n', obj.SpatialMode);
             fprintf(' Duration          : %.1f s (%.2f min)\n', ...
                 obj.TotalDuration_s, obj.TotalDuration_s / 60);
             fprintf(' Osensa Probe      : %s\n', string(obj.UseOsensa));

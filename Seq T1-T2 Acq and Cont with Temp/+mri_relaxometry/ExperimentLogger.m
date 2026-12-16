@@ -10,6 +10,8 @@ classdef ExperimentLogger < handle
         SaveDir char
         BaseName char
         CsvPath char
+        %File path for the voxel-by-voxel CSV (only written when SpatialMode is 'voxel')
+        VoxelCsvPath char
         MatPath char
         FigPath char
 
@@ -19,6 +21,9 @@ classdef ExperimentLogger < handle
         T2_s double = double.empty(0, 1)
         Temperature_C double = double.empty(0, 1)
         CycleDetails struct = struct([])
+
+        %Stores voxel-by-voxel rows when SpatialMode is set to 'voxel'
+        VoxelTable table = table()
     end
 
     methods
@@ -52,6 +57,7 @@ classdef ExperimentLogger < handle
 
             obj.BaseName = baseName;
             obj.CsvPath  = csvPath;
+            obj.VoxelCsvPath = fullfile(obj.SaveDir, [baseName '_voxels.csv']);
             obj.MatPath  = matPath;
             obj.FigPath  = fullfile(obj.SaveDir, [baseName '_summary.png']);
         end
@@ -72,6 +78,9 @@ classdef ExperimentLogger < handle
             end
 
             writetable(obj.getResultsTable(), obj.CsvPath);
+            
+            %If SpatialMode is 'voxel', also append every ROI pixel to the voxel CSV
+            obj.appendVoxelRows(entry);
         end
 
         %Creates the CSV table with Time, T1, T2 , and Temperature if Osensa is turned on
@@ -100,7 +109,9 @@ classdef ExperimentLogger < handle
             cfg           = obj.Config;
 
             writetable(resultsTable, obj.CsvPath);
-            save(obj.MatPath, 'resultsTable', 'Time_s', 'T1_s', 'T2_s', ...
+            %Includes voxelTable inside the .mat backup alongside the slice-averaged data
+            voxelTable    = obj.VoxelTable;
+            save(obj.MatPath, 'resultsTable', 'voxelTable', 'Time_s', 'T1_s', 'T2_s', ...
                 'Temperature_C', 'cycleDetails', 'cfg');
 
             fprintf('\n============================================================\n');
@@ -110,6 +121,12 @@ classdef ExperimentLogger < handle
             fprintf(' Mean T2 : %.4f +/- %.4f s (%.1f ms)\n', ...
                 mean(T2_s, 'omitnan'), std(T2_s, 'omitnan'), mean(T2_s, 'omitnan') * 1e3);
             fprintf(' Saved CSV : %s\n', obj.CsvPath);
+            
+            %Prints the voxel CSV path if any voxel rows were recorded
+            if ~isempty(obj.VoxelTable)
+                fprintf(' Saved Vox : %s\n', obj.VoxelCsvPath);
+            end
+            
             fprintf(' Saved MAT : %s\n', obj.MatPath);
             fprintf('============================================================\n');
 
@@ -118,6 +135,60 @@ classdef ExperimentLogger < handle
     end
 
     methods (Access = private)
+        %Pulls out T1, T2, and M0 for every ROI pixel in this cycle and saves them to _voxels.csv
+        %This lets us track spatial changes across the sample and compute voxel-by-voxel contrast later
+        function appendVoxelRows(obj, entry)
+            %Only runs when the user picked 'voxel' mode (skips in 'slice' mode)
+            if ~strcmpi(strtrim(obj.Config.SpatialMode), 'voxel')
+                return;
+            end
+            %Skips if we are in 0D mode since there are no 2D maps to extract voxels from
+            if isempty(entry.T1_map_s) || isempty(entry.T2_map_s)
+                return;
+            end
+
+            %Combines T1 and T2 ROI masks (logical OR) so we keep every pixel inside the 0.5 mm tube
+            mask = entry.T1_roiMask | entry.T2_roiMask;
+            %Finds the (Row, Col) pixel coordinates and 1D index of every true pixel in the mask
+            [Row, Col] = find(mask);
+            linIdx = find(mask);
+            nVox = numel(linIdx);
+            if nVox == 0
+                return;
+            end
+
+            %Repeats the cycle number and timestamp once per ROI voxel so every row has the same cycle/time
+            voxCycle = repmat(entry.cycle, nVox, 1);
+            voxTime  = repmat(entry.Time_s, nVox, 1);
+            %Pulls each ROI pixel's fitted T1, T2, and M0 signal intensity from the 2D maps
+            voxT1    = entry.T1_map_s(linIdx);
+            voxT2    = entry.T2_map_s(linIdx);
+            voxT1M0  = entry.T1_M0_map(linIdx);
+            voxT2M0  = entry.T2_M0_map(linIdx);
+
+            %Builds a MATLAB table for this cycle's voxels with exact CSV column headers
+            %During a run the following error was encountered: Error using table: Duplicate dimension and variable name: 'Row'.
+            %Therefore 'VoxelRow'/'VoxelCol' are used as MATLAB reserves 'Row' for table dimension names
+            if obj.Config.UseOsensa
+                voxTemp = repmat(entry.Temperature_C, nVox, 1);
+                newRows = table(voxCycle, voxTime, Row, Col, voxT1, voxT2, voxT1M0, voxT2M0, voxTemp, ...
+                    'VariableNames', {'Cycle', 'Time_s', 'VoxelRow', 'VoxelCol', 'T1_s', 'T2_s', 'T1_M0', 'T2_M0', 'Temperature_C'});
+            else
+                newRows = table(voxCycle, voxTime, Row, Col, voxT1, voxT2, voxT1M0, voxT2M0, ...
+                    'VariableNames', {'Cycle', 'Time_s', 'VoxelRow', 'VoxelCol', 'T1_s', 'T2_s', 'T1_M0', 'T2_M0'});
+            end
+
+            %Appends this cycle's voxel rows to the bottom of VoxelTable
+            if isempty(obj.VoxelTable)
+                obj.VoxelTable = newRows;
+            else
+                obj.VoxelTable = [obj.VoxelTable; newRows];
+            end
+
+            %Updates the _voxels.csv file right away so finished cycles are safe even if stopped early
+            writetable(obj.VoxelTable, obj.VoxelCsvPath);
+        end
+
         %Plots T1 and T2 over time once the run is done (and the last 2D maps if using 2D mode)
         function plotSummary(obj)
             if isempty(obj.Time_s)

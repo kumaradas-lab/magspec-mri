@@ -58,6 +58,10 @@ classdef RelaxationAnalyzer
             %This also allows the background pixels to stay NaN (basically blank on the 2D map)
             [nR, nP, nT] = size(imgStack);
             tauMap = nan(nR, nP);
+
+            %We already calculate M0 for each ROI pixel, so we create a 2D map to store them
+            %This lets us export voxel-by-voxel signal intensities and compute contrast later
+            M0Map  = nan(nR, nP);            
             roiIdx = find(roiMask);
 
             tauVals = nan(numel(roiIdx), 1);
@@ -101,6 +105,8 @@ classdef RelaxationAnalyzer
             end
 
             tauMap(roiIdx) = tauVals;
+            %Places each pixel's fitted M0 intensity into its matching spot on the 2D map
+            M0Map(roiIdx)  = M0Vals;
             valid = isfinite(tauVals);
 
             %Mean + SNR fall back, averages all valid ROI pixels (mean, std)
@@ -132,6 +138,7 @@ classdef RelaxationAnalyzer
                 'tau_std_s', tauStd, ...
                 'M0',        M0Mean, ...
                 'map_s',     tauMap, ...
+                'M0_map',    M0Map, ...
                 'roiMask',   roiMask);
         end
 
