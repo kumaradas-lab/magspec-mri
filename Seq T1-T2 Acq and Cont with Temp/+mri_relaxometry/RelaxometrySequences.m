@@ -119,7 +119,7 @@ classdef RelaxometrySequences
             %Negative inversion signal stays negative on the real axis
             ImageZAll = bsxfun(@times, ImageZAll, exp(-1i * angle(ImageZAll(:, :, :, :, end))));
             dataTime = reshape(SeqLoop.tFlip(idxFlips), 1, []);
-            %Uses Brightest last image (refMag) to find the 0.5 mm tube (buildCapillarySageROI)
+            %Uses Brightest last image (refMag) to find the 5.0 mm tube (buildCapillarySageROI)
             refMag   = squeeze(abs(ImageZAll(:, :, :, :, end)));
             roiMask  = mri_relaxometry.RelaxationAnalyzer.buildCapillarySafeROI(refMag, cfg.RoiRelThreshold);
              %Reshape stack to (rows x cols x nFlips) and call fit2DRelaxation Map
@@ -209,7 +209,7 @@ classdef RelaxometrySequences
             ImageZ   = bsxfun(@times, dOut.ImageZ, exp(-1i * angle(dOut.ImageZ(:, :, :, :, 1))));
             nImg     = size(ImageZ, 5);
             dataTime = mean(dOut.tImageZ(1:nImg, :), 2).';
-            %Uses the brightest first echo image (refMag) to find the 0.5 mm tube (buildCapillarySafeROI)
+            %Uses the brightest first echo image (refMag) to find the 5.0 mm tube (buildCapillarySafeROI)
             refMag   = squeeze(abs(ImageZ(:, :, :, :, 1)));
             roiMask  = mri_relaxometry.RelaxationAnalyzer.buildCapillarySafeROI(refMag, cfg.RoiRelThreshold);
             %Reshapes stack to (rows x cols x nImg)
@@ -272,8 +272,11 @@ classdef RelaxometrySequences
             if isstruct(T1Struct) && isfield(T1Struct, 'xminSingle') && ~isempty(T1Struct.xminSingle)
                 m0 = T1Struct.xminSingle(1);
             end
+
+            %Pulls out R2 fit quality from fit_exp result
+            r2Fit = mri_relaxometry.RelaxationAnalyzer.computeFitR2(T1Struct);
             %M0_map is left empty in 0D mode since there is no 2D image, keeping the same fields as 2D mode
-            res = struct('tau_s', t1, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
+            res = struct('tau_s', t1, 'tau_std_s', NaN, 'R2_fit', r2Fit, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
         end
 
         %Fast bulk 0D T2 measurement using CPMG echo train (whole sample, no 2D imaging)
@@ -315,8 +318,11 @@ classdef RelaxometrySequences
             if isstruct(T2Struct) && isfield(T2Struct, 'xminSingle') && numel(T2Struct.xminSingle) >= 2
                 m0 = T2Struct.xminSingle(2);
             end
+
+            %Pulls out R2 fit quality from fit_exp result
+            r2Fit = mri_relaxometry.RelaxationAnalyzer.computeFitR2(T2Struct);
             %M0_map is left empty in 0D mode since there is no 2D image, keeping the same fields as 2D mode
-            res = struct('tau_s', t2, 'tau_std_s', NaN, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
+            res = struct('tau_s', t2, 'tau_std_s', NaN, 'R2_fit', r2Fit, 'M0', m0, 'map_s', [], 'M0_map', [], 'roiMask', []);
         end
 
         %Fast 2D FLASH scan to measure MRI phase shift for temperature tracking (T1 > T2 > FLASH)
@@ -358,7 +364,7 @@ classdef RelaxometrySequences
                 imgComplex = squeeze(SeqLoop.data.Image);
             end
 
-            %Finds the 0.5 mm tube ROI and averages the complex ROI pixels before taking the angle
+            %Finds the 5.0 mm tube ROI and averages the complex ROI pixels before taking the angle
             %Complex averaging cancels random phase noise (same idea as MR_Therm.m)
             magMap   = abs(imgComplex);
             phaseMap = angle(imgComplex);

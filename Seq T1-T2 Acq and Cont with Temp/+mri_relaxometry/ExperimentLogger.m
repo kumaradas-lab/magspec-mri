@@ -18,8 +18,19 @@ classdef ExperimentLogger < handle
         %Creating empty column vectors to store the data from each cycle
         Time_s double = double.empty(0, 1)
         T1_s double = double.empty(0, 1)
+        T1_std_s double = double.empty(0, 1)
+        T1_R2 double = double.empty(0, 1)
         T2_s double = double.empty(0, 1)
+        T2_std_s double = double.empty(0, 1)
+        T2_R2 double = double.empty(0, 1)
+        fLarmor_Hz double = double.empty(0, 1)
+
+        %Osensa probe readings (average + Start/Mid/End + drift during each scan)
         Temperature_C double = double.empty(0, 1)
+        OsensaTemp_Start_C double = double.empty(0, 1)
+        OsensaTemp_Mid_C double = double.empty(0, 1)
+        OsensaTemp_End_C double = double.empty(0, 1)
+        OsensaDeltaT_Scan_C double = double.empty(0, 1)
 
         %Stores FLASH phase, unwrapped phase shift, and MRI PRF temperature change (from MR_Therm.m)
         FlashPhase_rad double = double.empty(0, 1)
@@ -72,10 +83,19 @@ classdef ExperimentLogger < handle
         %So even if the code is stopped early, all finished cycles are still saved
         function recordCycle(obj, entry)
             idx = numel(obj.Time_s) + 1;
-            obj.Time_s(idx, 1)        = entry.Time_s;
-            obj.T1_s(idx, 1)          = entry.T1_s;
-            obj.T2_s(idx, 1)          = entry.T2_s;
-            obj.Temperature_C(idx, 1) = entry.Temperature_C;
+            obj.Time_s(idx, 1)              = entry.Time_s;
+            obj.T1_s(idx, 1)                = entry.T1_s;
+            obj.T1_std_s(idx, 1)            = entry.T1_std_s;
+            obj.T1_R2(idx, 1)               = entry.T1_R2;
+            obj.T2_s(idx, 1)                = entry.T2_s;
+            obj.T2_std_s(idx, 1)            = entry.T2_std_s;
+            obj.T2_R2(idx, 1)               = entry.T2_R2;
+            obj.fLarmor_Hz(idx, 1)          = entry.fLarmor_Hz;
+            obj.Temperature_C(idx, 1)       = entry.Temperature_C;
+            obj.OsensaTemp_Start_C(idx, 1)  = entry.OsensaTemp_Start_C;
+            obj.OsensaTemp_Mid_C(idx, 1)    = entry.OsensaTemp_Mid_C;
+            obj.OsensaTemp_End_C(idx, 1)    = entry.OsensaTemp_End_C;
+            obj.OsensaDeltaT_Scan_C(idx, 1) = entry.OsensaDeltaT_Scan_C;
 
             %Stores raw FLASH phase and converts unwrapped phase shift into MRI Delta T (adapted from MR_Therm.m)
             obj.FlashPhase_rad(idx, 1) = entry.FlashPhase_rad;
@@ -101,18 +121,36 @@ classdef ExperimentLogger < handle
             obj.appendVoxelRows(entry);
         end
 
-        %Creates the CSV table with Time, T1, T2, plus optional Osensa Temperature and MRI FLASH Delta T
+        %Creates the CSV table with Time, T1, T2, fit quality, fLarmor 
+        %plus optional Osensa Temperature and MRI FLASH Delta T and smaple info
         function resultsTable = getResultsTable(obj)
-            resultsTable = table(obj.Time_s, obj.T1_s, obj.T2_s, ...
-                'VariableNames', {'Time_s', 'T1_s', 'T2_s'});
+            nRows = numel(obj.Time_s);
+            resultsTable = table( ...
+                obj.Time_s, obj.T1_s, obj.T2_s, ...
+                obj.T1_std_s, obj.T2_std_s, obj.T1_R2, obj.T2_R2, obj.fLarmor_Hz, ...
+                'VariableNames', {'Time_s', 'T1_s', 'T2_s', ...
+                                    'T1_std_s', 'T2_std_s', 'T1_R2', 'T2_R2', 'fLarmor_Hz'});
 
             if obj.Config.UseOsensa
-                resultsTable.Temperature_C = obj.Temperature_C;
+                resultsTable.Temperature_C       = obj.Temperature_C;
+                resultsTable.OsensaTemp_Start_C  = obj.OsensaTemp_Start_C;
+                resultsTable.OsensaTemp_Mid_C    = obj.OsensaTemp_Mid_C;
+                resultsTable.OsensaTemp_End_C    = obj.OsensaTemp_End_C;
+                resultsTable.OsensaDeltaT_Scan_C = obj.OsensaDeltaT_Scan_C;
             end
+
             if obj.Config.UseFlashThermometry
                 resultsTable.DeltaPhase_rad = obj.DeltaPhase_rad;
                 resultsTable.DeltaT_MRI_C   = obj.DeltaT_MRI_C;
             end
+
+            %Appends optional sample metadata so CSVs from different runs can be combined easily later
+            resultsTable.SampleID   = repmat(string(obj.Config.SampleID), nRows, 1);
+            resultsTable.Core_nm    = repmat(obj.Config.Core_nm, nRows, 1);
+            resultsTable.Shell_nm   = repmat(obj.Config.Shell_nm, nRows, 1);
+            resultsTable.Conc_mg_mL = repmat(obj.Config.Conc_mg_mL, nRows, 1);
+            resultsTable.Conc_Fe_mM = repmat(obj.Config.Conc_Fe_mM, nRows, 1);
+            resultsTable.ExpPhase   = repmat(string(obj.Config.ExpPhase), nRows, 1);
         end
 
         %Saves the final CSV and .mat backup (with 2D maps and M0 values)
@@ -174,7 +212,8 @@ classdef ExperimentLogger < handle
                 return;
             end
 
-            %Combines T1 and T2 ROI masks (logical OR) so we keep every pixel inside the 0.5 mm tube
+                        %Combines T1 and T2 ROI masks (logical OR) so we keep every pixel inside
+                        %the 5.0 mm OD (4.14 mm ID) NMR test tube
             mask = entry.T1_roiMask | entry.T2_roiMask;
             %Finds the (Row, Col) pixel coordinates and 1D index of every true pixel in the mask
             [Row, Col] = find(mask);

@@ -18,6 +18,16 @@ classdef ExperimentConfig
 
         %Sample type either water or the particles
         SampleType char = 'nanoparticles'
+        
+        %Optional sample metadata saved into the CSV so runs are easy to compare later
+        %Leave blank or NaN if not needed (for example, water baseline runs)
+        SampleID char = ''
+        Core_nm (1,1) double = NaN
+        Shell_nm (1,1) double = NaN
+        Conc_mg_mL (1,1) double = NaN
+        Conc_Fe_mM (1,1) double = NaN
+        ExpPhase char = ''  
+        
         %Duration for how long the code runs 
         TotalDuration_s (1,1) double = 600
         %Either run 2D imaging or 0D bulk relaxometry
@@ -114,10 +124,22 @@ classdef ExperimentConfig
 
         %Shows the current saved defaults and lets the user press 1 to run or 2 to edit them
         function obj = promptContinueOrEdit(obj)
+
+            %Reminder to manually shim the magnet once at the start of the day with the oil sample
+            fprintf('\n--------------------------------\n');
+            fprintf(' REMINDER: If this is the first scan of the day, run manual shim\n');
+            fprintf(' ONLY use the 10 mm OIL sample\n');
+            fprintf(' Do NOT shim on magnetic nanoparticles.\n');
+            fprintf('--------------------------------\n');
+
             fprintf('\n=======\n');
             fprintf(' Current Saved Defaults\n');
 
             fprintf('=======\n');
+            
+            fprintf('  Sample Info       : ID="%s" | Core=%.1f nm | Shell=%.1f nm | %.2f mg/mL (%.2f mM Fe) | %s\n', ...
+                obj.SampleID, obj.Core_nm, obj.Shell_nm, obj.Conc_mg_mL, obj.Conc_Fe_mM, obj.ExpPhase);
+
             fprintf('  Sample            : %s (Start T1 = %.3f s, T2 = %.3f s)\n', ...
                 obj.SampleType, obj.T1Estimated_s, obj.T2Estimated_s);
 
@@ -213,12 +235,39 @@ classdef ExperimentConfig
             c = obj.pickOption('Choose 1 or 2', 2, []);
             if isequal(c, 1), obj.UseFlashThermometry = true;
             elseif isequal(c, 2), obj.UseFlashThermometry = false; end
+
+            %% 9 Optional sample metadata for CSV logging (press Enter to keep current)
+            fprintf('\n--- Optional Sample Metadata (press Enter to keep current) ---\n');
+
+            txt = input(sprintf('Sample ID label (current: "%s"): ', obj.SampleID), 's');
+            if ~isempty(strtrim(txt)), obj.SampleID = strtrim(txt); end
+
+            txt = input(sprintf('Experiment Phase, e.g. Phase0 / Phase1_Cooling / Phase2_Laser (current: "%s"): ', obj.ExpPhase), 's');
+            if ~isempty(strtrim(txt)), obj.ExpPhase = strtrim(txt); end
+
+            val = input(sprintf('Magnetic Core diameter in nm (current: %.2f, enter NaN for water): ', obj.Core_nm));
+            if ~isempty(val) && isnumeric(val) && isscalar(val), obj.Core_nm = val; end
+
+            val = input(sprintf('Gold Shell thickness in nm (current: %.2f, enter NaN for water): ', obj.Shell_nm));
+            if ~isempty(val) && isnumeric(val) && isscalar(val), obj.Shell_nm = val; end
+
+            val = input(sprintf('Nanoparticle concentration in mg/mL (current: %.3f, enter 0 or NaN for water): ', obj.Conc_mg_mL));
+            if ~isempty(val) && isnumeric(val) && isscalar(val), obj.Conc_mg_mL = val; end
+
+            val = input(sprintf('Iron (Fe) concentration in mM (current: %.3f, enter NaN if unknown): ', obj.Conc_Fe_mM));
+            if ~isempty(val) && isnumeric(val) && isscalar(val), obj.Conc_Fe_mM = val; end
         end
 
         %Saves the chosen settings to saved_defaults.json so they become the defaults next run
         function saveDefaults(obj)
-            s = struct( ...
+                s = struct( ...
                 'SampleType',          obj.SampleType, ...
+                'SampleID',            obj.SampleID, ...
+                'Core_nm',             obj.Core_nm, ...
+                'Shell_nm',            obj.Shell_nm, ...
+                'Conc_mg_mL',          obj.Conc_mg_mL, ...
+                'Conc_Fe_mM',          obj.Conc_Fe_mM, ...
+                'ExpPhase',            obj.ExpPhase, ...
                 'TotalDuration_s',     obj.TotalDuration_s, ...
                 'AcquisitionMode',     obj.AcquisitionMode, ...
                 'SpatialMode',         obj.SpatialMode, ...
@@ -246,15 +295,21 @@ classdef ExperimentConfig
             end
             try
                 s = jsondecode(fileread(obj.DefaultsFile));
-                if isfield(s, 'SampleType'),          obj = obj.setSample(s.SampleType); end
-                if isfield(s, 'TotalDuration_s'),     obj.TotalDuration_s     = s.TotalDuration_s; end
-                if isfield(s, 'AcquisitionMode'),     obj.AcquisitionMode     = char(s.AcquisitionMode); end
-                if isfield(s, 'SpatialMode'),         obj.SpatialMode         = char(s.SpatialMode); end
-                if isfield(s, 'T1Recovery2D'),        obj.T1Recovery2D        = char(s.T1Recovery2D); end
-                if isfield(s, 'AutoUpdateEstimates'), obj.AutoUpdateEstimates = logical(s.AutoUpdateEstimates); end
-                if isfield(s, 'UseOsensa'),           obj.UseOsensa           = logical(s.UseOsensa); end
-                if isfield(s, 'OsensaPort'),          obj.OsensaPort          = string(s.OsensaPort); end
-                if isfield(s, 'UseFlashThermometry'), obj.UseFlashThermometry = logical(s.UseFlashThermometry); end
+                if isfield(s, 'SampleType'),                                        obj = obj.setSample(s.SampleType); end
+                if isfield(s, 'SampleID')   && ~isempty(s.SampleID),     obj.SampleID   = char(s.SampleID); end
+                if isfield(s, 'Core_nm')    && ~isempty(s.Core_nm),      obj.Core_nm    = s.Core_nm; end
+                if isfield(s, 'Shell_nm')   && ~isempty(s.Shell_nm),     obj.Shell_nm   = s.Shell_nm; end
+                if isfield(s, 'Conc_mg_mL') && ~isempty(s.Conc_mg_mL),   obj.Conc_mg_mL = s.Conc_mg_mL; end
+                if isfield(s, 'Conc_Fe_mM') && ~isempty(s.Conc_Fe_mM),   obj.Conc_Fe_mM = s.Conc_Fe_mM; end
+                if isfield(s, 'ExpPhase')   && ~isempty(s.ExpPhase),     obj.ExpPhase   = char(s.ExpPhase); end
+                if isfield(s, 'TotalDuration_s'),               obj.TotalDuration_s     = s.TotalDuration_s; end
+                if isfield(s, 'AcquisitionMode'),               obj.AcquisitionMode     = char(s.AcquisitionMode); end
+                if isfield(s, 'SpatialMode'),                   obj.SpatialMode         = char(s.SpatialMode); end
+                if isfield(s, 'T1Recovery2D'),                  obj.T1Recovery2D        = char(s.T1Recovery2D); end
+                if isfield(s, 'AutoUpdateEstimates'),           obj.AutoUpdateEstimates = logical(s.AutoUpdateEstimates); end
+                if isfield(s, 'UseOsensa'),                     obj.UseOsensa           = logical(s.UseOsensa); end
+                if isfield(s, 'OsensaPort'),                    obj.OsensaPort          = string(s.OsensaPort); end
+                if isfield(s, 'UseFlashThermometry'),           obj.UseFlashThermometry = logical(s.UseFlashThermometry); end
             catch ME
                 warning('Could not load saved defaults (%s). Using built-in defaults.', ME.message);
             end

@@ -28,7 +28,8 @@ classdef RelaxationAnalyzer
             %In other terms defining a minimum threshold
             rawMask = refMag >= (relThresh * refPeak);
 
-            %Mild 3x3 neighbor check for wider tubes; keep raw pixels for 0.5 mm tubes
+            %Mild 3x3 neighbor check for 5.0 mm OD (4.14 mm ID) tubes; 
+            %Falls back to raw pixels if narrow
             neighborCount = conv2(double(rawMask), ones(3, 3), 'same');
             %If neighboring pixels are bright theen isolated noise dots are removed for wider tube
             smoothMask = rawMask & (neighborCount >= 4);
@@ -66,6 +67,9 @@ classdef RelaxationAnalyzer
 
             tauVals = nan(numel(roiIdx), 1);
             M0Vals  = nan(numel(roiIdx), 1);
+            
+            %Stores goodness-of-fit R^2 (0 to 1) for each ROI pixel
+            r2Vals  = nan(numel(roiIdx), 1);
 
             %Passing to MagSpec's fit_exp.m
             fitSettings = struct();
@@ -99,6 +103,7 @@ classdef RelaxationAnalyzer
                     if isfinite(T.tau) && T.tau >= minPlausibleTau && T.tau <= maxPlausibleTau
                         tauVals(k) = T.tau;
                         M0Vals(k)  = mri_relaxometry.RelaxationAnalyzer.extractM0(T, isT1);
+                        r2Vals(k)  = mri_relaxometry.RelaxationAnalyzer.computeFitR2(T);
                     end
                 catch
                 end
@@ -116,26 +121,30 @@ classdef RelaxationAnalyzer
                 tauMean = mean(tauVals(valid));
                 tauStd  = std(tauVals(valid));
                 M0Mean  = mean(M0Vals(valid), 'omitnan');
+                r2Mean  = mean(r2Vals(valid), 'omitnan');
             else
-                % Low-SNR fallback: fit spatially averaged ROI curve
+                %Low-SNR fallback: fit spatially averaged ROI curve
                 meanCurve = mean(double(flatStack(roiIdx, :)), 1);
                 tauMean = NaN;
                 M0Mean  = NaN;
                 tauStd  = NaN;
+                r2Mean  = NaN;
                 try
                     T = fit_exp(meanCurve, double(dataTime), fitSettings);
                     if isfinite(T.tau) && T.tau > 0
                         tauMean = T.tau;
                         M0Mean  = mri_relaxometry.RelaxationAnalyzer.extractM0(T, isT1);
+                        r2Mean  = mri_relaxometry.RelaxationAnalyzer.computeFitR2(T);
                     end
                 catch
                 end
             end
 
-            % The final output, all of the values are put it inot one neat struct
+            %The final output, all of the values are put into one neat struct
             res = struct( ...
                 'tau_s',     tauMean, ...
                 'tau_std_s', tauStd, ...
+                'R2_fit',    r2Mean, ...
                 'M0',        M0Mean, ...
                 'map_s',     tauMap, ...
                 'M0_map',    M0Map, ...
@@ -157,6 +166,42 @@ classdef RelaxationAnalyzer
                 d = 1;
             else
                 d = divisors(end);
+            end
+        end
+
+        %Calculates goodness-of-fit R^2 (0 to 1) from MagSpec's fit_exp output struct T
+        %Helps catch noisy or failed T1/T2 fits later (close to 1 = clean exponential fit)
+        function r2 = computeFitR2(T)
+            r2 = NaN;
+            if ~isstruct(T) || ~isfield(T, 'xminSingle') || numel(T.xminSingle) < 3
+                return;
+            end
+            if ~isfield(T, 'dataPhaseCorrectedReal') || ~isfield(T, 'timeCorrected')
+                return;
+            end
+
+            y = double(T.dataPhaseCorrectedReal(:));
+            t = double(T.timeCorrected(:));
+
+            %Skips any early echoes that fit_exp was told to ignore
+            if isfield(T, 'fitExpSettings') && isfield(T.fitExpSettings, 'omitFirstnEchoes')
+                nOmit = T.fitExpSettings.omitFirstnEchoes;
+                if nOmit > 0 && numel(y) > nOmit + 2
+                    y = y(nOmit+1:end);
+                    t = t(nOmit+1:end);
+                end
+            end
+
+            if numel(y) ~= numel(t) || numel(y) < 3
+                return;
+            end
+
+            %Evaluates the fitted curve yFit = offset + A * exp(-t / tau) from fit_exp.m
+            yFit  = T.xminSingle(1) + T.xminSingle(2) * exp(-t / T.xminSingle(3));
+            ssRes = sum((y - yFit).^2);
+            ssTot = sum((y - mean(y)).^2);
+            if ssTot > 0 && isfinite(ssRes)
+                r2 = 1 - (ssRes / ssTot);
             end
         end
     end

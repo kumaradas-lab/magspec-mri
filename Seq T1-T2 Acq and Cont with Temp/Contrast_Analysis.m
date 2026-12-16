@@ -41,9 +41,25 @@ samplePath = fullfile(sampleDir, sampleFile);
 waterTbl  = loadRunTable(waterPath);
 sampleTbl = loadRunTable(samplePath);
 
-%Uses the mean water T1 and T2 across the baseline run (ignoring any NaN values)
-waterT1_s = mean(waterTbl.T1_s, 'omitnan');
-waterT2_s = mean(waterTbl.T2_s, 'omitnan');
+Time_s = sampleTbl.Time_s;
+T1_s   = sampleTbl.T1_s;
+T2_s   = sampleTbl.T2_s;
+
+%Checks if Osensa temperature was logged in the sample and water files
+hasTemp = ismember('Temperature_C', sampleTbl.Properties.VariableNames) && ...
+    any(isfinite(sampleTbl.Temperature_C));
+hasWaterTemp = ismember('Temperature_C', waterTbl.Properties.VariableNames) && ...
+    any(isfinite(waterTbl.Temperature_C));
+
+%Asks how to match the Water baseline to the Sample run (press Enter for option 1)
+fprintf('\nHow do you want to match the Water baseline to the Sample?\n');
+fprintf('  1) Constant average (mean Water T1 & T2 - best for constant room temp)\n');
+fprintf('  2) Match by Temperature (interpolates Water R1(T) & R2(T) - best for cooling/heating)\n');
+fprintf('  3) Match by Time (interpolates Water R1(t) & R2(t) at each sample timestamp)\n');
+matchChoice = input('Choose 1, 2, or 3 [default 1]: ');
+if isempty(matchChoice) || ~isnumeric(matchChoice) || ~isscalar(matchChoice) || ~any(matchChoice == 1:3)
+    matchChoice = 1;
+end
 
 %Why use relaxation rates instead of relaxation times?
 %We convert T1 and T2 into relaxation rates (R1 = 1/T1, R2 = 1/T2 in s^-1):
@@ -55,35 +71,55 @@ waterT2_s = mean(waterTbl.T2_s, 'omitnan');
 %  * High    (    > 10)   = favors T2 (dark) contrast
 %  * Middle  (  2 - 10)   = dual T1/T2 contrast
 
-%Converts water relaxation times into relaxation rates: R1 = 1/T1 and R2 = 1/T2 (in s^-1)
-waterR1 = 1 / waterT1_s;
-waterR2 = 1 / waterT2_s;
+%Converts raw water T1 and T2 columns into relaxation rates (s^-1)
+waterR1_raw = 1 ./ waterTbl.T1_s;
+waterR2_raw = 1 ./ waterTbl.T2_s;
+
+%Computes the matched water baseline vector (same length as Time_s)
+if matchChoice == 2
+    if hasTemp && hasWaterTemp
+        matchMode = 'Temperature';
+        [Water_R1, Water_R2] = matchWaterByAxis( ...
+            waterTbl.Temperature_C, waterR1_raw, waterR2_raw, sampleTbl.Temperature_C, 'Temperature (C)');
+    else
+        warning('Both files need Osensa Temperature_C to match by temperature. Falling back to constant average.');
+        matchChoice = 1;
+    end
+elseif matchChoice == 3
+    matchMode = 'Time';
+    [Water_R1, Water_R2] = matchWaterByAxis( ...
+        waterTbl.Time_s, waterR1_raw, waterR2_raw, Time_s, 'Time (s)');
+end
+
+if matchChoice == 1
+    matchMode = 'Constant_Mean';
+    meanWaterT1 = mean(waterTbl.T1_s, 'omitnan');
+    meanWaterT2 = mean(waterTbl.T2_s, 'omitnan');
+    Water_R1 = repmat(1 / meanWaterT1, size(Time_s));
+    Water_R2 = repmat(1 / meanWaterT2, size(Time_s));
+end
+
+%Converts the matched water rates back to T1 and T2 (s) for percent contrast and CSV export
+Water_T1_s = 1 ./ Water_R1;
+Water_T2_s = 1 ./ Water_R2;
 
 
 %% 3. Compute Contrast Metrics for Each Sample Cycle
-Time_s = sampleTbl.Time_s;
-T1_s   = sampleTbl.T1_s;
-T2_s   = sampleTbl.T2_s;
-
-%Sample relaxation rates (element wise ./ divides 1 by every row in the column)
+%Sample relaxation rates (element-wise ./ divides 1 by every row in the column)
 R1_sample = 1 ./ T1_s;
 R2_sample = 1 ./ T2_s;
 
-%Relaxation rate enhancement vs. water (Delta R1 and Delta R2 in s^-1)
+%Relaxation rate enhancement vs. matched water baseline (Delta R1 and Delta R2 in s^-1)
 %Higher Delta R1 means stronger T1 brightening; higher Delta R2 means stronger T2 darkening
-DeltaR1 = R1_sample - waterR1;
-DeltaR2 = R2_sample - waterR2;
+DeltaR1 = R1_sample - Water_R1;
+DeltaR2 = R2_sample - Water_R2;
 
 %Delta R2 / Delta R1 ratio helps compare whether the shell/core ratio favors T1 or T2 contrast
 Ratio_dR2_dR1 = DeltaR2 ./ DeltaR1;
 
-%Percent change in T1 and T2 relative to clean water
-T1_Contrast_pct = 100 * (waterT1_s - T1_s) / waterT1_s;
-T2_Contrast_pct = 100 * (waterT2_s - T2_s) / waterT2_s;
-
-%Checks if Osensa temperature was logged so compute temperature rise and heating rate can be computed
-hasTemp = ismember('Temperature_C', sampleTbl.Properties.VariableNames) && ...
-    any(isfinite(sampleTbl.Temperature_C));
+%Percent change in T1 and T2 relative to the matched water baseline
+T1_Contrast_pct = 100 * (Water_T1_s - T1_s) ./ Water_T1_s;
+T2_Contrast_pct = 100 * (Water_T2_s - T2_s) ./ Water_T2_s;
 
 if hasTemp
     Temperature_C = sampleTbl.Temperature_C;
@@ -103,14 +139,20 @@ end
 
 
 %% 4. Print Summary & Export Contrast CSV
+
+MatchMode = repmat(string(matchMode), size(Time_s));
+
 %Builds the output table with all contrast metrics (adds Temperature if Osensa was logged)
 if hasTemp
     contrastTbl = table(Time_s, T1_s, T2_s, R1_sample, R2_sample, ...
+        Water_T1_s, Water_T2_s, Water_R1, Water_R2, ...
         DeltaR1, DeltaR2, Ratio_dR2_dR1, T1_Contrast_pct, T2_Contrast_pct, ...
-        Temperature_C, DeltaT_C);
+        Temperature_C, DeltaT_C, MatchMode);
 else
     contrastTbl = table(Time_s, T1_s, T2_s, R1_sample, R2_sample, ...
-        DeltaR1, DeltaR2, Ratio_dR2_dR1, T1_Contrast_pct, T2_Contrast_pct);
+        Water_T1_s, Water_T2_s, Water_R1, Water_R2, ...
+        DeltaR1, DeltaR2, Ratio_dR2_dR1, T1_Contrast_pct, T2_Contrast_pct, ...
+        MatchMode);
 end
 
 %Saves the contrast CSV and figure right next to the nanoparticle sample file
@@ -122,9 +164,10 @@ writetable(contrastTbl, outCsvPath);
 %Prints a clean summary of water baseline, sample contrast, and heating rate
 fprintf('=======\n');
 fprintf(' Contrast Analysis Summary\n');
-fprintf(' Water Baseline  : %s\n', waterFile);
-fprintf('   Water T1 / T2 : %.3f s / %.3f s (R1 = %.3f, R2 = %.3f s^-1)\n', ...
-    waterT1_s, waterT2_s, waterR1, waterR2);
+fprintf(' Water Baseline  : %s (Matched by: %s)\n', waterFile, matchMode);
+fprintf('   Water T1 / T2 : %.3f s / %.3f s (Mean R1 = %.3f, R2 = %.3f s^-1)\n', ...
+    mean(Water_T1_s, 'omitnan'), mean(Water_T2_s, 'omitnan'), ...
+    mean(Water_R1, 'omitnan'), mean(Water_R2, 'omitnan'));
 
 fprintf(' Sample Run      : %s\n', sampleFile);
 
@@ -168,7 +211,7 @@ ylabel('\DeltaR_2 (s^{-1})');
 grid on;
 
 xlabel('Time (s)');
-title('Relaxation Rate Enhancement vs. Water');
+title(sprintf('Relaxation Rate Enhancement vs. Water (Match: %s)', strrep(matchMode, '_', ' ')));
 
 %PLOT 2: Delta R2 / Delta R1 ratio over time
 subplot(2, 2, 2);
@@ -251,4 +294,41 @@ function tbl = loadRunTable(filePath)
     if ~all(ismember(requiredCols, tbl.Properties.VariableNames))
         error('File "%s" is missing required columns (Time_s, T1_s, T2_s).', filePath);
     end
+end
+
+
+%% Helper: Interpolate Water R1 and R2 along Temperature or Time
+function [waterR1_out, waterR2_out] = matchWaterByAxis(waterX, waterR1, waterR2, sampleX, axisLabel)
+    %Keeps only finite water points and ensures column vectors
+    valid = isfinite(waterX) & isfinite(waterR1) & isfinite(waterR2);
+    wX  = waterX(valid);
+    wR1 = waterR1(valid);
+    wR2 = waterR2(valid);
+
+    %Sorts in ascending order (handles cooling runs) and averages duplicate X points so interp1 works cleanly
+    [uX, ~, grp] = unique(wX(:));
+    uR1 = accumarray(grp, wR1(:), [], @mean);
+    uR2 = accumarray(grp, wR2(:), [], @mean);
+
+    %Falls back to constant average if water only has 1 unique point
+    if numel(uX) < 2
+        warning('Water file has fewer than 2 unique %s points. Using constant average instead.', axisLabel);
+        waterR1_out = repmat(mean(uR1, 'omitnan'), size(sampleX));
+        waterR2_out = repmat(mean(uR2, 'omitnan'), size(sampleX));
+        return;
+    end
+
+    %Warns if any sample point lies outside the water range (linear extrapolation will be used)
+    if any(sampleX < min(uX) | sampleX > max(uX))
+        warning('Some sample %s values are outside the water range [%.2f, %.2f]. Extrapolating linearly.', ...
+            axisLabel, min(uX), max(uX));
+    end
+
+    %Linearly interpolates water R1 and R2 at each sample cycle's temperature or time
+    waterR1_out = interp1(uX, uR1, sampleX, 'linear', 'extrap');
+    waterR2_out = interp1(uX, uR2, sampleX, 'linear', 'extrap');
+
+    %Prevents non-positive rates if extrapolation goes too far
+    waterR1_out = max(waterR1_out, eps);
+    waterR2_out = max(waterR2_out, eps);
 end
