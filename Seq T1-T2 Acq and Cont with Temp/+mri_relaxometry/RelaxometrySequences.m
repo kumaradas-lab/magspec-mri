@@ -97,7 +97,9 @@ classdef RelaxometrySequences
 
             %Total number of phase-encoding lines
             totalKLines = Seq.AQSlice(1).nPhase(2) * Seq.AQSlice(1).PhaseOS(2);
-            maxEchoes   = max(1, floor(2.5 * cfg.T2Estimated_s / Seq.tEcho));
+            %Caps echo train length at 1.5 x T2 so short-T2 nanoparticles don't decay before k-space finishes
+            maxEchoes   = max(1, floor(1.5 * cfg.T2Estimated_s / Seq.tEcho));
+           
             %Instead of acquring 1 line per shot, we can use TurboFactor
             %TurboFactor acquires multiple lines per scho train
             %It is capped at 2.5 x T2 /Echo so short-T2 magnetic Nanoparticles dont decay before k-space finishes
@@ -354,7 +356,9 @@ classdef RelaxometrySequences
             Seq.T1                   = cfg.T1Estimated_s;
             Seq.tEcho                = cfg.FlashTE_s;
             Seq.tRep                 = cfg.FlashTR_s;
-            Seq.CorrectPhase         = 1;
+            
+            %Keep CorrectPhase OFF for fast 3.5 s FLASH frames so mini-FID jitter doesn't corrupt PRF phase
+            Seq.CorrectPhase         = 0;
             Seq.CorrectPhaseDuration = 0.7e-3;
             Seq.LoopSaveAllData      = 1;
 

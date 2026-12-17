@@ -39,15 +39,18 @@ classdef MagSpecHardware < handle
                 obj.OsensaDev = enable_osensa(cfg.OsensaPort);
             end
 
-            %Establsihing connection with the MRI System, using loadsystem.m
+            %Establishing connection with the MRI System, using LoadSystem.m
             fprintf('Loading MagSpec MRI system...\n');
-            if ~isempty(cfg.RepoRootDir) && exist(fullfile(cfg.RepoRootDir, 'LoadSystem.m'), 'file')
-                addpath(cfg.RepoRootDir, '-begin');
-            end
 
             HW = [];
-            mySave = [];
-            %The following snippet is taken from Loadsystem.m
+            %Carries over mySave from the last Water/Oil run in MATLAB so we keep its good fLarmor
+            if evalin('base', 'exist(''mySave'', ''var'')')
+                mySave = evalin('base', 'mySave');
+            else
+                mySave = [];
+            end
+
+            %The following snippet is taken from LoadSystem.m
             if cfg.UseDummyDevice
                 LoadSystem('dummy');
             else
@@ -56,19 +59,21 @@ classdef MagSpecHardware < handle
             obj.HW = HW;
             obj.MySave = mySave;
 
-            %Finding the Larmor Frequency, this is taken from Magspec code file (Find_Frequency_Sweep.m)
-            %Once the Lamor Frequency is found, its saved
+            %Finding the Larmor Frequency, taken from MagSpec's Find_Frequency_Sweep.m
             obj.HW.FindFrequencyPause = min(max(1.0, cfg.T1Estimated_s * 2), 6.0);
             obj.HW.FindFrequencySweep.maxTime = cfg.FreqRecheckInterval_s;
+            %Reject noisy off-resonance locks (SD > 50 Hz) and keep the last good Water/Oil frequency
+            obj.HW.FindFrequencySweep.fOffsetFIDsStdMaxValue = 50;
 
-            %This forces a frequency sweep to be performed everytime the code is ran
+            %Tries a frequency sweep at startup (falls back to previous good fLarmor if NP signal is too weak)
             obj.sweepFrequency(0);
             fprintf('Initial Larmor frequency: %.6f MHz\n\n', obj.HW.fLarmor / 1e6);
         end
 
-        %The Larmor Freq is found again after 120 s
+        %Re-checks Larmor frequency drift and saves updated mySave to base workspace for future runs
         function sweepFrequency(obj, minInterval_s)
             [obj.HW, obj.MySave] = Find_Frequency_Sweep(obj.HW, obj.MySave, minInterval_s);
+            assignin('base', 'mySave', obj.MySave);
         end
 
         %Reads Osensa Temperature in Celius 

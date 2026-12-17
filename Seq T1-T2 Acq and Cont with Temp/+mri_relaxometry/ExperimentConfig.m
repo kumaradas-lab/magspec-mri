@@ -40,7 +40,7 @@ classdef ExperimentConfig
         %Allows MRI system to know what rime to scan
         %Adjust values with acquired T1 adn T2 values
         T1Estimated_s (1,1) double = 0.30
-        T2Estimated_s (1,1) double = 0.06
+        T2Estimated_s (1,1) double = 0.015
         TEcho2D_s (1,1) double = 3.0e-3
         %Auto Update the T1 and T2 estimates with the new acquired values.
         AutoUpdateEstimates (1,1) logical = true
@@ -136,7 +136,7 @@ classdef ExperimentConfig
             fprintf(' Current Saved Defaults\n');
 
             fprintf('=======\n');
-            
+
             fprintf('  Sample Info       : ID="%s" | Core=%.1f nm | Shell=%.1f nm | %.2f mg/mL (%.2f mM Fe) | %s\n', ...
                 obj.SampleID, obj.Core_nm, obj.Shell_nm, obj.Conc_mg_mL, obj.Conc_Fe_mM, obj.ExpPhase);
 
@@ -328,7 +328,7 @@ classdef ExperimentConfig
                     obj.TEcho2D_s     = 5.0e-3;
                 case {'nanoparticles', 'np'}
                     obj.T1Estimated_s = 0.30;
-                    obj.T2Estimated_s = 0.06;
+                    obj.T2Estimated_s = 0.015;
                     obj.TEcho2D_s     = 3.0e-3;
                 
                 %Prompts user again to enter the correct presets

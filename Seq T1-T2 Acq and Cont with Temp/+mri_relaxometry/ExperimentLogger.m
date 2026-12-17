@@ -14,6 +14,8 @@ classdef ExperimentLogger < handle
         VoxelCsvPath char
         MatPath char
         FigPath char
+        %File path for the Osensa vs. MRI FLASH temperature plot (only saved when FLASH is on)
+        TempFigPath char
 
         %Creating empty column vectors to store the data from each cycle
         Time_s double = double.empty(0, 1)
@@ -72,11 +74,12 @@ classdef ExperimentLogger < handle
                 runNum = runNum + 1;
             end
 
-            obj.BaseName = baseName;
-            obj.CsvPath  = csvPath;
+            obj.BaseName     = baseName;
+            obj.CsvPath      = csvPath;
             obj.VoxelCsvPath = fullfile(obj.SaveDir, [baseName '_voxels.csv']);
-            obj.MatPath  = matPath;
-            obj.FigPath  = fullfile(obj.SaveDir, [baseName '_summary.png']);
+            obj.MatPath      = matPath;
+            obj.FigPath      = fullfile(obj.SaveDir, [baseName '_summary.png']);
+            obj.TempFigPath  = fullfile(obj.SaveDir, [baseName '_temperature.png']);
         end
 
         %Saves each completed T1 and T2 cycle and updates the CSV right away
@@ -196,6 +199,7 @@ classdef ExperimentLogger < handle
             fprintf('=========\n');
 
             obj.plotSummary();
+            obj.plotTemperatureComparison();
         end
     end
 
@@ -263,6 +267,10 @@ classdef ExperimentLogger < handle
             try
                 hf = figure('Name', ['T1 & T2 Summary - ' obj.BaseName], ...
                     'Color', 'w', 'Position', [100, 100, 950, 650]);
+                %Forces light theme on newer MATLAB versions so saved PNGs always have white axes
+                if isprop(hf, 'Theme')
+                    hf.Theme = 'light';
+                end
 
                 %If 2D maps exist, make a 2x2 grid; otherwise make a 2x1 grid
                 has2DMaps = ~isempty(obj.CycleDetails) && ~isempty(obj.CycleDetails(end).T1_map_s);
@@ -316,6 +324,99 @@ classdef ExperimentLogger < handle
                 fprintf(' Saved Plot: %s\n', obj.FigPath);
             catch ME
                 warning('Could not save summary figure: %s', ME.message);
+            end
+        end
+
+        %Plots MRI FLASH PRF temperature alongside Osensa probe temperature when FLASH is enabled
+        function plotTemperatureComparison(obj)
+            if ~obj.Config.UseFlashThermometry || isempty(obj.Time_s)
+                return;
+            end
+
+            hasMri    = any(isfinite(obj.DeltaT_MRI_C));
+            hasOsensa = obj.Config.UseOsensa && any(isfinite(obj.Temperature_C));
+            if ~hasMri && ~hasOsensa
+                return;
+            end
+
+            try
+                hf = figure('Name', ['Temperature Comparison - ' obj.BaseName], ...
+                    'Color', 'w', 'Position', [150, 120, 850, 620]);
+                
+                %Forces light theme on newer MATLAB versions so saved PNGs always have white axes
+                if isprop(hf, 'Theme')
+                    hf.Theme = 'light';
+                end
+
+                if hasOsensa && hasMri
+                    %Uses the first valid Osensa reading as T0 so MRI Delta T can be shown in deg C
+                    firstIdx      = find(isfinite(obj.Temperature_C), 1, 'first');
+                    T0_C          = obj.Temperature_C(firstIdx);
+                    mriTemp_C     = T0_C + obj.DeltaT_MRI_C;
+                    osensaDelta_C = obj.Temperature_C - T0_C;
+
+                    %Top plot: Actual temperature (deg C) from Osensa vs. MRI FLASH
+                    subplot(2, 1, 1);
+                    plot(obj.Time_s, obj.Temperature_C, '-o', 'LineWidth', 1.6, 'MarkerSize', 6);
+                    hold on;
+                    plot(obj.Time_s, mriTemp_C, '-s', 'LineWidth', 1.6, 'MarkerSize', 6, ...
+                        'Color', [0.85 0.33 0.10]);
+                    hold off;
+                    grid on;
+                    xlabel('Time (s)');
+                    ylabel('Temperature (\circC)');
+                    title(sprintf('Osensa vs. MRI FLASH Temperature (%s)', obj.Config.SampleType));
+                    legend({'Osensa Probe', 'MRI FLASH (T_0 + \DeltaT)'}, 'Location', 'best');
+
+                    %Bottom plot: Temperature change (Delta T) from start of run
+                    subplot(2, 1, 2);
+                    plot(obj.Time_s, osensaDelta_C, '-o', 'LineWidth', 1.6, 'MarkerSize', 6);
+                    hold on;
+                    plot(obj.Time_s, obj.DeltaT_MRI_C, '-s', 'LineWidth', 1.6, 'MarkerSize', 6, ...
+                        'Color', [0.85 0.33 0.10]);
+                    yline(0, '--', 'Color', [0.5 0.5 0.5], 'HandleVisibility', 'off');
+                    hold off;
+                    grid on;
+                    xlabel('Time (s)');
+                    ylabel('\DeltaT (\circC)');
+
+                    %Shows mean absolute difference between MRI and Osensa in the title
+                    validBoth = isfinite(osensaDelta_C) & isfinite(obj.DeltaT_MRI_C);
+                    if any(validBoth)
+                        mae_C = mean(abs(obj.DeltaT_MRI_C(validBoth) - osensaDelta_C(validBoth)));
+                        title(sprintf('Temperature Change \\DeltaT (Mean |MRI - Osensa|: %.2f \\circC)', mae_C));
+                    else
+                        title('Temperature Change \DeltaT from Run Start');
+                    end
+                    legend({'Osensa \DeltaT', 'MRI FLASH \DeltaT'}, 'Location', 'best');
+                
+                elseif hasMri
+                    %If Osensa is off, just plot MRI FLASH Delta T on its own
+                    plot(obj.Time_s, obj.DeltaT_MRI_C, '-s', 'LineWidth', 1.6, 'MarkerSize', 6, ...
+                        'Color', [0.85 0.33 0.10]);
+                    hold on;
+                    yline(0, '--', 'Color', [0.5 0.5 0.5], 'HandleVisibility', 'off');
+                    hold off;
+                    grid on;
+                    xlabel('Time (s)');
+                    ylabel('\DeltaT_{MRI} (\circC)');
+                    title(sprintf('MRI FLASH Temperature Change (%s)', obj.Config.SampleType));
+                    legend({'MRI FLASH \DeltaT'}, 'Location', 'best');
+                
+                else
+                    %Fallback if FLASH returned NaNs but Osensa has valid readings
+                    plot(obj.Time_s, obj.Temperature_C, '-o', 'LineWidth', 1.6, 'MarkerSize', 6);
+                    grid on;
+                    xlabel('Time (s)');
+                    ylabel('Temperature (\circC)');
+                    title(sprintf('Osensa Temperature (%s)', obj.Config.SampleType));
+                    legend({'Osensa Probe'}, 'Location', 'best');
+                end
+
+                saveas(hf, obj.TempFigPath);
+                fprintf(' Saved Temp: %s\n', obj.TempFigPath);
+            catch ME
+                warning('Could not save temperature comparison figure: %s', ME.message);
             end
         end
     end
