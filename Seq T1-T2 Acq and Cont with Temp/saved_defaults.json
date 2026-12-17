@@ -1,17 +1,17 @@
 {
   "SampleType": "nanoparticles",
-  "SampleID": "NP 3mg_ml Pilot Flash",
+  "SampleID": "5mm inside 10mm test tube, focus on 5mm",
   "Core_nm": null,
   "Shell_nm": null,
   "Conc_mg_mL": 3,
   "Conc_Fe_mM": 8.36,
   "ExpPhase": "Phase0",
-  "TotalDuration_s": 240,
+  "TotalDuration_s": 120,
   "AcquisitionMode": "2D_Fast",
   "SpatialMode": "voxel",
   "T1Recovery2D": "Auto",
-  "AutoUpdateEstimates": true,
+  "AutoUpdateEstimates": false,
   "UseOsensa": true,
   "OsensaPort": "COM3",
-  "UseFlashThermometry": true
+  "UseFlashThermometry": false
 }

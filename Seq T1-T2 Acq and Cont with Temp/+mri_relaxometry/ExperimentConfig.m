@@ -48,13 +48,17 @@ classdef ExperimentConfig
         %2D slice in zx plane, y is vertical (based upon Localizer_Y_Height_Flash_2D.m)
         Orientation2D char = 'zx'
         %10 mm FOV - bore diameter 
-        Fov2D_m (1,1) double = 0.010
+        %Fov2D_m (1,1) double = 0.010
+        %For 5 mm inside 10 mm
+        Fov2D_m (1,1) double = 0.014
         %Slice being sampled within the FOV - 5 mm vertical thickness of region being sampled
         SliceThickness_m (1,1) double = 0.005
         SliceOffset_m (1,1) double = 0.000
         %This controls the spatial resolution, a higher value = better spatial resolution
         %But longer acquisition time
         MatrixSize2D (1,1) double = 12
+        %For 5 mm inside 10 mm
+        %MatrixSize2D (1,1) double = 16
         %Phase Oversamplin x2 to prevent wrap around artifact (standard oversampling from MAGSPEC)
         PhaseOS2D (1,1) double = 2
         %Recover time points /T1 map, increaisng will improve T1 Fit accuracy
@@ -63,8 +67,9 @@ classdef ExperimentConfig
         NT1Points2D (1,1) double = 5
         T1Recovery2D char = 'Auto'
         %From Spin_Echo_T2, raised to avoid background noise
-        RoiRelThreshold (1,1) double = 0.35
-
+        %RoiRelThreshold (1,1) double = 0.35
+        %Lower value to see fainter signal
+        RoiRelThreshold (1,1) double = 0.10
         %Using Osensa to meassure temperature
         %Set to true when osensa is being used
         UseOsensa (1,1) logical = false
@@ -208,7 +213,8 @@ classdef ExperimentConfig
             c = obj.pickOption('Choose 1, 2, or 3', 3, []);
             if isequal(c, 1), obj.T1Recovery2D = 'Auto';
             elseif isequal(c, 2), obj.T1Recovery2D = 'Inversion';
-            elseif isequal(c, 3), obj.T1Recovery2D = 'Saturation'; end
+            elseif isequal(c, 3), obj.T1Recovery2D = 'Saturation'; 
+            end
 
 
             %% 6 Auto-update T1/T2 estimates
@@ -311,7 +317,8 @@ classdef ExperimentConfig
                 if isfield(s, 'OsensaPort'),                    obj.OsensaPort          = string(s.OsensaPort); end
                 if isfield(s, 'UseFlashThermometry'),           obj.UseFlashThermometry = logical(s.UseFlashThermometry); end
             catch ME
-                warning('Could not load saved defaults (%s). Using built-in defaults.', ME.message);
+                warning('mri_relaxometry:LoadDefaultsFailed', ...
+                'Could not load saved defaults (%s). Using built-in defaults.', ME.message);
             end
         end
 
@@ -327,8 +334,8 @@ classdef ExperimentConfig
                     obj.T2Estimated_s = 2.00;
                     obj.TEcho2D_s     = 5.0e-3;
                 case {'nanoparticles', 'np'}
-                    obj.T1Estimated_s = 0.30;
-                    obj.T2Estimated_s = 0.015;
+                    obj.T1Estimated_s = 0.06;
+                    obj.T2Estimated_s = 0.010;
                     obj.TEcho2D_s     = 3.0e-3;
                 
                 %Prompts user again to enter the correct presets

@@ -323,17 +323,18 @@ classdef ExperimentLogger < handle
                 saveas(hf, obj.FigPath);
                 fprintf(' Saved Plot: %s\n', obj.FigPath);
             catch ME
-                warning('Could not save summary figure: %s', ME.message);
+                warning('mri_relaxometry:SummaryPlotFailed', ...
+                'Could not save summary figure: %s', ME.message);
             end
         end
 
-        %Plots Osensa probe temperature and MRI FLASH temperature together on one graph
+        %Plots Osensa temperature on its own (zoomed in) and alongside MRI FLASH temperature
         function plotTemperatureComparison(obj)
-            if ~obj.Config.UseFlashThermometry || isempty(obj.Time_s)
+            if (~obj.Config.UseFlashThermometry && ~obj.Config.UseOsensa) || isempty(obj.Time_s)
                 return;
             end
 
-            hasMri    = any(isfinite(obj.DeltaT_MRI_C));
+            hasMri    = obj.Config.UseFlashThermometry && any(isfinite(obj.DeltaT_MRI_C));
             hasOsensa = obj.Config.UseOsensa && any(isfinite(obj.Temperature_C));
             if ~hasMri && ~hasOsensa
                 return;
@@ -341,7 +342,7 @@ classdef ExperimentLogger < handle
 
             try
                 hf = figure('Name', ['Temperature vs Time - ' obj.BaseName], ...
-                    'Color', 'w', 'Position', [150, 150, 850, 460]);
+                    'Color', 'w', 'Position', [150, 120, 850, 620]);
                 if isprop(hf, 'Theme')
                     hf.Theme = 'light';
                 end
@@ -352,6 +353,18 @@ classdef ExperimentLogger < handle
                     T0_C      = obj.Temperature_C(firstIdx);
                     mriTemp_C = T0_C + obj.DeltaT_MRI_C;
 
+                    %Top graph: Osensa temperature only (zoomed in so real deg C changes are easy to read)
+                    subplot(2, 1, 1);
+                    plot(obj.Time_s, obj.Temperature_C, '-o', 'LineWidth', 1.8, 'MarkerSize', 6);
+                    grid on;
+                    xlabel('Time (s)');
+                    ylabel('Temperature (\circC)');
+                    title(sprintf('Osensa Temperature vs. Time (%s) - Mean: %.2f \\circC', ...
+                        obj.Config.SampleType, mean(obj.Temperature_C, 'omitnan')));
+                    legend({'Osensa Temperature'}, 'Location', 'best');
+
+                    %Bottom graph: Osensa temperature and MRI FLASH temperature plotted together
+                    subplot(2, 1, 2);
                     plot(obj.Time_s, obj.Temperature_C, '-o', 'LineWidth', 1.8, 'MarkerSize', 6);
                     hold on;
                     plot(obj.Time_s, mriTemp_C, '-s', 'LineWidth', 1.8, 'MarkerSize', 6, ...
@@ -360,7 +373,7 @@ classdef ExperimentLogger < handle
                     grid on;
                     xlabel('Time (s)');
                     ylabel('Temperature (\circC)');
-                    title(sprintf('Temperature vs. Time: Osensa vs. MRI (%s)', obj.Config.SampleType));
+                    title(sprintf('Osensa vs. MRI Temperature (%s)', obj.Config.SampleType));
                     legend({'Osensa Temperature', 'MRI Temperature'}, 'Location', 'best');
 
                 elseif hasMri
@@ -374,19 +387,21 @@ classdef ExperimentLogger < handle
                     legend({'MRI \DeltaT'}, 'Location', 'best');
 
                 else
-                    %Fallback if FLASH returned NaNs but Osensa has valid readings
+                    %When only Osensa is enabled (or FLASH returned NaNs), plot Osensa temperature alone
                     plot(obj.Time_s, obj.Temperature_C, '-o', 'LineWidth', 1.8, 'MarkerSize', 6);
                     grid on;
                     xlabel('Time (s)');
                     ylabel('Temperature (\circC)');
-                    title(sprintf('Osensa Temperature vs. Time (%s)', obj.Config.SampleType));
+                    title(sprintf('Osensa Temperature vs. Time (%s) - Mean: %.2f \\circC', ...
+                        obj.Config.SampleType, mean(obj.Temperature_C, 'omitnan')));
                     legend({'Osensa Temperature'}, 'Location', 'best');
                 end
 
                 saveas(hf, obj.TempFigPath);
                 fprintf(' Saved Temp: %s\n', obj.TempFigPath);
             catch ME
-                warning('Could not save temperature comparison figure: %s', ME.message);
+                warning('mri_relaxometry:TempPlotFailed', ...
+                'Could not save temperature comparison figure: %s', ME.message);
             end
         end
     end
